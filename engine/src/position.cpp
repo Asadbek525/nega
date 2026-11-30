@@ -1,0 +1,244 @@
+#include "position.hpp"
+
+#include <sstream>
+
+namespace nega {
+
+namespace {
+
+constexpr std::string_view kPieceChars = "PNBRQKpnbrqk";
+
+Piece piece_from_char(char c) {
+  const auto idx = kPieceChars.find(c);
+  return idx == std::string_view::npos ? NO_PIECE : Piece(idx);
+}
+
+bool parse_int(const std::string& s, int& out) {
+  if (s.empty() || s.size() > 6) return false;
+  int v = 0;
+  for (char c : s) {
+    if (c < '0' || c > '9') return false;
+    v = v * 10 + (c - '0');
+  }
+  out = v;
+  return true;
+}
+
+bool fail(std::string* error, const std::string& msg) {
+  if (error) *error = msg;
+  return false;
+}
+
+}  // namespace
+
+Position::Position() {
+  bitboards::init();
+  set_fen(kStartFen);
+}
+
+void Position::clear() {
+  for (auto& b : by_type_) b = 0;
+  for (auto& b : by_color_) b = 0;
+  for (auto& p : board_) p = NO_PIECE;
+  side_ = WHITE;
+  st_ = StateInfo{};
+  history_.clear();
+}
+
+void Position::put_piece(Piece p, Square s) {
+  const Bitboard b = square_bb(s);
+  by_type_[type_of(p)] |= b;
+  by_color_[color_of(p)] |= b;
+  board_[s] = p;
+}
+
+void Position::remove_piece(Square s) {
+  const Piece p = board_[s];
+  const Bitboard b = square_bb(s);
+  by_type_[type_of(p)] ^= b;
+  by_color_[color_of(p)] ^= b;
+  board_[s] = NO_PIECE;
+}
+
+void Position::move_piece(Square from, Square to) {
+  const Piece p = board_[from];
+  const Bitboard from_to = square_bb(from) | square_bb(to);
+  by_type_[type_of(p)] ^= from_to;
+  by_color_[color_of(p)] ^= from_to;
+  board_[from] = NO_PIECE;
+  board_[to] = p;
+}
+
+// FEN has six space-separated fields:
+//   1. placement (rank 8 first, '/' between ranks, digits = empty squares)
+//   2. side to move ("w" / "b")
+//   3. castling rights ("KQkq" subset or "-")
+//   4. en passant target square or "-"
+//   5. halfmove clock   (optional, default 0)
+//   6. fullmove number  (optional, default 1)
+bool Position::set_fen(std::string_view fen, std::string* error) {
+  std::istringstream in{std::string(fen)};
+  std::string placement, side, castling, ep, halfmove = "0", fullmove = "1";
+  if (!(in >> placement >> side >> castling >> ep)) {
+    return fail(error, "FEN needs at least 4 fields");
+  }
+  in >> halfmove >> fullmove;
+
+  Position p{EmptyTag{}};  // parse into a scratch copy so failures leave *this intact
+
+  // 1. Piece placement.
+  int rank = 7, file = 0;
+  for (char c : placement) {
+    if (c == '/') {
+      if (file != 8) return fail(error, "rank " + std::to_string(rank + 1) + " is not 8 squares");
+      if (--rank < 0) return fail(error, "too many ranks");
+      file = 0;
+    } else if (c >= '1' && c <= '8') {
+      file += c - '0';
+      if (file > 8) return fail(error, "rank " + std::to_string(rank + 1) + " overflows");
+    } else {
+      const Piece pc = piece_from_char(c);
+      if (pc == NO_PIECE) return fail(error, std::string("unknown piece '") + c + "'");
+      if (file > 7) return fail(error, "rank " + std::to_string(rank + 1) + " overflows");
+      p.put_piece(pc, make_square(file, rank));
+      ++file;
+    }
+  }
+  if (rank != 0 || file != 8) return fail(error, "placement must describe exactly 8 ranks");
+
+  if (popcount(p.pieces(WHITE, KING)) != 1 || popcount(p.pieces(BLACK, KING)) != 1) {
+    return fail(error, "each side must have exactly one king");
+  }
+  if (p.pieces(PAWN) & (RANK_1_BB | RANK_8_BB)) {
+    return fail(error, "pawns cannot stand on the first or last rank");
+  }
+
+  // 2. Side to move.
+  if (side == "w")
+    p.side_ = WHITE;
+  else if (side == "b")
+    p.side_ = BLACK;
+  else
+    return fail(error, "side to move must be 'w' or 'b'");
+
+  // 3. Castling rights. A right is only kept if king and rook are still on
+  //    their original squares, so inconsistent FENs cannot produce illegal
+  //    castling moves.
+  if (castling != "-") {
+    for (char c : castling) {
+      switch (c) {
+        case 'K':
+          p.st_.castling |= WHITE_OO;
+          break;
+        case 'Q':
+          p.st_.castling |= WHITE_OOO;
+          break;
+        case 'k':
+          p.st_.castling |= BLACK_OO;
+          break;
+        case 'q':
+          p.st_.castling |= BLACK_OOO;
+          break;
+        default:
+          return fail(error, std::string("bad castling character '") + c + "'");
+      }
+    }
+  }
+  if (p.piece_on(E1) != W_KING) p.st_.castling &= ~(WHITE_OO | WHITE_OOO);
+  if (p.piece_on(H1) != W_ROOK) p.st_.castling &= ~WHITE_OO;
+  if (p.piece_on(A1) != W_ROOK) p.st_.castling &= ~WHITE_OOO;
+  if (p.piece_on(E8) != B_KING) p.st_.castling &= ~(BLACK_OO | BLACK_OOO);
+  if (p.piece_on(H8) != B_ROOK) p.st_.castling &= ~BLACK_OO;
+  if (p.piece_on(A8) != B_ROOK) p.st_.castling &= ~BLACK_OOO;
+
+  // 4. En passant square: must be on rank 6 (white to move) or rank 3
+  //    (black to move), with the pawn that just double-pushed in front of it.
+  if (ep != "-") {
+    const Square s = square_from_string(ep);
+    if (s == NO_SQUARE) return fail(error, "bad en passant square '" + ep + "'");
+    const int expected_rank = p.side_ == WHITE ? 5 : 2;
+    const Square pawn_sq = s - pawn_push(p.side_);
+    if (rank_of(s) != expected_rank || p.piece_on(pawn_sq) != make_piece(~p.side_, PAWN) ||
+        !p.empty(s) || !p.empty(s + pawn_push(p.side_))) {
+      return fail(error, "en passant square '" + ep + "' is inconsistent with the board");
+    }
+    p.st_.ep_square = s;
+  }
+
+  // 5-6. Move counters.
+  if (!parse_int(halfmove, p.st_.halfmove_clock)) return fail(error, "bad halfmove clock");
+  if (!parse_int(fullmove, p.st_.fullmove_number) || p.st_.fullmove_number < 1) {
+    return fail(error, "bad fullmove number");
+  }
+
+  // The side that just moved cannot have left its king in check.
+  if (p.is_attacked(p.king_square(~p.side_), p.side_)) {
+    return fail(error, "side not to move is in check");
+  }
+
+  *this = p;
+  return true;
+}
+
+std::string Position::fen() const {
+  std::string s;
+  for (int r = 7; r >= 0; --r) {
+    int empty_run = 0;
+    for (int f = 0; f < 8; ++f) {
+      const Piece p = board_[make_square(f, r)];
+      if (p == NO_PIECE) {
+        ++empty_run;
+        continue;
+      }
+      if (empty_run) s += char('0' + empty_run);
+      empty_run = 0;
+      s += kPieceChars[p];
+    }
+    if (empty_run) s += char('0' + empty_run);
+    if (r > 0) s += '/';
+  }
+
+  s += side_ == WHITE ? " w " : " b ";
+
+  if (st_.castling == NO_CASTLING) s += '-';
+  if (can_castle(WHITE_OO)) s += 'K';
+  if (can_castle(WHITE_OOO)) s += 'Q';
+  if (can_castle(BLACK_OO)) s += 'k';
+  if (can_castle(BLACK_OOO)) s += 'q';
+
+  s += ' ' + square_to_string(st_.ep_square);
+  s += ' ' + std::to_string(st_.halfmove_clock);
+  s += ' ' + std::to_string(st_.fullmove_number);
+  return s;
+}
+
+std::string Position::pretty() const {
+  std::string out;
+  for (int r = 7; r >= 0; --r) {
+    out += char('1' + r);
+    out += ' ';
+    for (int f = 0; f < 8; ++f) {
+      const Piece p = board_[make_square(f, r)];
+      out += p == NO_PIECE ? '.' : kPieceChars[p];
+      out += ' ';
+    }
+    out += '\n';
+  }
+  out += "  a b c d e f g h\n\nFEN: " + fen() + '\n';
+  return out;
+}
+
+Bitboard Position::attackers_to(Square s, Bitboard occ) const {
+  // Trick: a white pawn on X attacks s exactly when a black pawn on s would
+  // attack X, so we look "backwards" from s with the opposite colour's table.
+  return (pawn_attacks(BLACK, s) & pieces(WHITE, PAWN)) |
+         (pawn_attacks(WHITE, s) & pieces(BLACK, PAWN)) | (knight_attacks(s) & pieces(KNIGHT)) |
+         (bishop_attacks(s, occ) & pieces(BISHOP, QUEEN)) |
+         (rook_attacks(s, occ) & pieces(ROOK, QUEEN)) | (king_attacks(s) & pieces(KING));
+}
+
+bool Position::is_attacked(Square s, Color by) const {
+  return attackers_to(s, pieces()) & pieces(by);
+}
+
+}  // namespace nega

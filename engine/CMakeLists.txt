@@ -32,6 +32,7 @@ endif()
 # ---------------------------------------------------------------------------
 add_library(nega_core STATIC
   src/bitboard.cpp
+  src/position.cpp
   src/types.cpp
   src/version.cpp
 )
