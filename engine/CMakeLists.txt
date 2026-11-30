@@ -31,6 +31,7 @@ endif()
 # both link against it. No third-party dependencies.
 # ---------------------------------------------------------------------------
 add_library(nega_core STATIC
+  src/types.cpp
   src/version.cpp
 )
 target_include_directories(nega_core PUBLIC src)

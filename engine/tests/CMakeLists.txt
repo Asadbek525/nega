@@ -1,5 +1,6 @@
 add_executable(nega_tests
   test_main.cpp
+  test_types.cpp
   test_version.cpp
 )
 target_link_libraries(nega_tests PRIVATE nega_core)
