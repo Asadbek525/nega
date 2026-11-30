@@ -9,3 +9,9 @@ add_executable(nega_tests
 target_link_libraries(nega_tests PRIVATE nega_core)
 
 add_test(NAME unit COMMAND nega_tests)
+
+# Perft suite: separate binary so CI can report it as its own step.
+add_executable(nega_perft_suite perft_suite.cpp)
+target_link_libraries(nega_perft_suite PRIVATE nega_core)
+
+add_test(NAME perft COMMAND nega_perft_suite)
