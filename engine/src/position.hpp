@@ -65,6 +65,15 @@ class Position {
   bool is_attacked(Square s, Color by) const;
   bool in_check() const { return is_attacked(king_square(side_), ~side_); }
 
+  // --- Making moves ---------------------------------------------------------
+  // Plays a pseudo-legal move. The caller is responsible for legality (see
+  // movegen); after the move, the side that moved may be left in check.
+  void make_move(Move m);
+  // Takes back the last move made with make_move. `m` must be that move.
+  void unmake_move(Move m);
+  // Number of moves that can currently be taken back.
+  int ply() const { return int(history_.size()); }
+
  private:
   struct EmptyTag {};
   explicit Position(EmptyTag) { clear(); }

@@ -1,5 +1,6 @@
 #include "position.hpp"
 
+#include <array>
 #include <sstream>
 
 namespace nega {
@@ -27,6 +28,33 @@ bool parse_int(const std::string& s, int& out) {
 bool fail(std::string* error, const std::string& msg) {
   if (error) *error = msg;
   return false;
+}
+
+// Castling rights that survive a move touching each square. Any move from
+// or to e1 clears both white rights, from or to h1 clears white king-side,
+// and so on; rights &= mask[from] & mask[to] handles rook captures too.
+constexpr std::array<std::uint8_t, SQUARE_NB> kCastlingMask = [] {
+  std::array<std::uint8_t, SQUARE_NB> m{};
+  m.fill(ALL_CASTLING);
+  m[E1] = ALL_CASTLING & ~(WHITE_OO | WHITE_OOO);
+  m[H1] = ALL_CASTLING & ~WHITE_OO;
+  m[A1] = ALL_CASTLING & ~WHITE_OOO;
+  m[E8] = ALL_CASTLING & ~(BLACK_OO | BLACK_OOO);
+  m[H8] = ALL_CASTLING & ~BLACK_OO;
+  m[A8] = ALL_CASTLING & ~BLACK_OOO;
+  return m;
+}();
+
+// Rook origin/destination for a castling move, derived from the king's
+// destination: g1/g8 -> rook h->f, c1/c8 -> rook a->d.
+void castling_rook_squares(Move m, Square& rook_from, Square& rook_to) {
+  if (m.flag() == Move::KING_CASTLE) {
+    rook_from = m.to() + 1;
+    rook_to = m.to() - 1;
+  } else {
+    rook_from = m.to() - 2;
+    rook_to = m.to() + 1;
+  }
 }
 
 }  // namespace
@@ -239,6 +267,80 @@ Bitboard Position::attackers_to(Square s, Bitboard occ) const {
 
 bool Position::is_attacked(Square s, Color by) const {
   return attackers_to(s, pieces()) & pieces(by);
+}
+
+void Position::make_move(Move m) {
+  history_.push_back(st_);
+
+  const Color us = side_;
+  const Color them = ~us;
+  const Square from = m.from();
+  const Square to = m.to();
+  const Piece pc = board_[from];
+
+  st_.ep_square = NO_SQUARE;
+  st_.captured = NO_PIECE;
+  ++st_.halfmove_clock;
+  if (us == BLACK) ++st_.fullmove_number;
+
+  // 1. Remove a captured piece. En passant captures the pawn that sits
+  //    behind the destination square, not on it.
+  if (m.is_capture()) {
+    const Square cap_sq = m.is_en_passant() ? to - pawn_push(us) : to;
+    st_.captured = board_[cap_sq];
+    remove_piece(cap_sq);
+    st_.halfmove_clock = 0;
+  }
+
+  // 2. Move the piece (and the rook, when castling).
+  move_piece(from, to);
+  if (m.is_castle()) {
+    Square rook_from, rook_to;
+    castling_rook_squares(m, rook_from, rook_to);
+    move_piece(rook_from, rook_to);
+  }
+
+  // 3. Pawn specifics: reset the 50-move clock, swap in the promoted piece,
+  //    and record the en passant square after a double push.
+  if (type_of(pc) == PAWN) {
+    st_.halfmove_clock = 0;
+    if (m.is_promotion()) {
+      remove_piece(to);
+      put_piece(make_piece(us, m.promotion_type()), to);
+    } else if (m.flag() == Move::DOUBLE_PUSH) {
+      st_.ep_square = from + pawn_push(us);
+    }
+  }
+
+  st_.castling &= kCastlingMask[from] & kCastlingMask[to];
+  side_ = them;
+}
+
+void Position::unmake_move(Move m) {
+  side_ = ~side_;
+  const Color us = side_;
+  const Square from = m.from();
+  const Square to = m.to();
+
+  if (m.is_promotion()) {
+    remove_piece(to);
+    put_piece(make_piece(us, PAWN), to);
+  }
+
+  move_piece(to, from);
+  if (m.is_castle()) {
+    Square rook_from, rook_to;
+    castling_rook_squares(m, rook_from, rook_to);
+    move_piece(rook_to, rook_from);
+  }
+
+  if (st_.captured != NO_PIECE) {
+    const Square cap_sq = m.is_en_passant() ? to - pawn_push(us) : to;
+    put_piece(st_.captured, cap_sq);
+  }
+
+  st_ = history_.back();
+  history_.pop_back();
 }
 
 }  // namespace nega
