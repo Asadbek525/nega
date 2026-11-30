@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.os }} / ${{ matrix.compiler }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            compiler: gcc
+            cxx: g++
+          - os: ubuntu-latest
+            compiler: clang
+            cxx: clang++
+          - os: macos-latest
+            compiler: apple-clang
+            cxx: clang++
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DNEGA_WERROR=ON
+
+      - name: Build
+        run: cmake --build build -j 4
+
+      - name: Unit tests
+        run: ctest --test-dir build -R unit --output-on-failure
+
+      - name: Perft suite
+        run: ./build/tests/nega_perft_suite
+
+      - name: Perft suite (deep)
+        if: matrix.os == 'ubuntu-latest' && matrix.compiler == 'gcc'
+        run: ./build/tests/nega_perft_suite --deep
+
+  sanitizers:
+    name: ubuntu / clang / ASan+UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++ -DNEGA_SANITIZE=ON
+
+      - name: Build
+        run: cmake --build build -j 4
+
+      - name: Unit tests + perft under sanitizers
+        run: ctest --test-dir build --output-on-failure
+
+  format:
+    name: clang-format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check formatting
+        # Pinned so local and CI formatting agree (pip wheels track LLVM releases).
+        run: |
+          pip install --quiet clang-format==23.1.5
+          clang-format --version
+          find engine -name '*.cpp' -o -name '*.hpp' | xargs clang-format --dry-run --Werror

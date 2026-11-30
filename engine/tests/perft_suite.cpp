@@ -24,9 +24,10 @@
 namespace {
 
 struct Expectation {
+  Expectation(int d, std::uint64_t n, bool is_deep = false) : depth(d), nodes(n), deep(is_deep) {}
   int depth;
   std::uint64_t nodes;
-  bool deep = false;  // only run with --deep
+  bool deep;  // only run with --deep
 };
 
 struct PerftCase {

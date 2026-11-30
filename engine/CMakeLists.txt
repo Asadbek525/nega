@@ -26,6 +26,15 @@ if(NEGA_WERROR)
   target_compile_options(nega_warnings INTERFACE -Werror)
 endif()
 
+# AddressSanitizer + UndefinedBehaviorSanitizer, used by a CI job to catch
+# out-of-bounds table lookups and undefined shifts that tests alone may miss.
+option(NEGA_SANITIZE "Build with ASan and UBSan" OFF)
+if(NEGA_SANITIZE)
+  target_compile_options(nega_warnings INTERFACE
+    -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  target_link_options(nega_warnings INTERFACE -fsanitize=address,undefined)
+endif()
+
 # ---------------------------------------------------------------------------
 # Engine core library: everything except main(). Tests and the UCI binary
 # both link against it. No third-party dependencies.
