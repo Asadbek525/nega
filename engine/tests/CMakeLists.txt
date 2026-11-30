@@ -1,4 +1,5 @@
 add_executable(nega_tests
+  test_bitboard.cpp
   test_main.cpp
   test_types.cpp
   test_version.cpp
