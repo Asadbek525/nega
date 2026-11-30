@@ -1,0 +1,49 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(nega
+  VERSION 0.1.0
+  DESCRIPTION "Nega - a chess engine that explains its evaluation"
+  LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# Default to an optimised build: perft and search are useless in Debug.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG")
+
+option(NEGA_WERROR "Treat compiler warnings as errors" OFF)
+
+# Warning set shared by every target in the project.
+add_library(nega_warnings INTERFACE)
+target_compile_options(nega_warnings INTERFACE -Wall -Wextra -Wpedantic)
+if(NEGA_WERROR)
+  target_compile_options(nega_warnings INTERFACE -Werror)
+endif()
+
+# ---------------------------------------------------------------------------
+# Engine core library: everything except main(). Tests and the UCI binary
+# both link against it. No third-party dependencies.
+# ---------------------------------------------------------------------------
+add_library(nega_core STATIC
+  src/version.cpp
+)
+target_include_directories(nega_core PUBLIC src)
+target_link_libraries(nega_core PUBLIC nega_warnings)
+
+# Engine executable.
+add_executable(nega src/main.cpp)
+target_link_libraries(nega PRIVATE nega_core)
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+include(CTest)
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()
