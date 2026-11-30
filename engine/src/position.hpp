@@ -14,6 +14,7 @@
 
 #include "bitboard.hpp"
 #include "types.hpp"
+#include "zobrist.hpp"
 
 namespace nega {
 
@@ -25,6 +26,7 @@ struct StateInfo {
   int halfmove_clock = 0;        // plies since last capture or pawn move
   int fullmove_number = 1;
   Piece captured = NO_PIECE;  // piece taken by the move that led here
+  zobrist::Key key = 0;       // incrementally updated Zobrist hash
 };
 
 class Position {
@@ -58,6 +60,11 @@ class Position {
   Square ep_square() const { return st_.ep_square; }
   int halfmove_clock() const { return st_.halfmove_clock; }
   int fullmove_number() const { return st_.fullmove_number; }
+
+  // Zobrist hash, updated incrementally by make_move.
+  zobrist::Key key() const { return st_.key; }
+  // Hash recomputed from scratch; used on FEN load and to verify key().
+  zobrist::Key compute_key() const;
 
   // --- Attacks --------------------------------------------------------------
   // All pieces (of both colours) attacking square s, given occupancy occ.

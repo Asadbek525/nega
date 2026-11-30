@@ -35,6 +35,7 @@ add_library(nega_core STATIC
   src/movegen.cpp
   src/position.cpp
   src/types.cpp
+  src/zobrist.cpp
   src/version.cpp
 )
 target_include_directories(nega_core PUBLIC src)

@@ -163,3 +163,53 @@ TEST_CASE(movegen_pinned_piece_and_check_evasion) {
   CHECK(!pos.in_check());
   CHECK_EQ(count_legal(pos), 0);
 }
+
+namespace {
+
+// Every node of the tree: the incrementally updated key must equal the key
+// recomputed from scratch, and unmake must restore the previous key.
+int check_zobrist(Position& pos, int depth) {
+  int failures = pos.key() == pos.compute_key() ? 0 : 1;
+  if (failures) std::cerr << "  key mismatch at " << pos.fen() << '\n';
+  if (depth == 0) return failures;
+  const zobrist::Key before = pos.key();
+  MoveList list;
+  generate_legal(pos, list);
+  for (Move m : list) {
+    pos.make_move(m);
+    failures += check_zobrist(pos, depth - 1);
+    pos.unmake_move(m);
+    if (pos.key() != before) ++failures;
+  }
+  return failures;
+}
+
+}  // namespace
+
+TEST_CASE(zobrist_incremental_matches_full_recompute) {
+  const char* fens[] = {
+      Position::kStartFen.data(),
+      "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+      "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+      "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+  };
+  for (const char* fen : fens) {
+    Position pos = from_fen(fen);
+    CHECK_EQ(check_zobrist(pos, 3), 0);
+  }
+}
+
+TEST_CASE(zobrist_transpositions_share_a_key) {
+  // 1.Nf3 Nf6 2.Nc3 Nc6 and 1.Nc3 Nc6 2.Nf3 Nf6 reach the same position.
+  Position a, b;
+  for (const char* m : {"g1f3", "g8f6", "b1c3", "b8c6"}) a.make_move(parse_uci_move(a, m));
+  for (const char* m : {"b1c3", "b8c6", "g1f3", "g8f6"}) b.make_move(parse_uci_move(b, m));
+  CHECK(a.key() == b.key());
+
+  // Same placement, different side to move / castling / ep: different keys.
+  Position w = from_fen("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1");
+  Position bl = from_fen("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1");
+  Position nc = from_fen("r3k2r/8/8/8/8/8/8/R3K2R w Kkq - 0 1");
+  CHECK(w.key() != bl.key());
+  CHECK(w.key() != nc.key());
+}

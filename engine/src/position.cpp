@@ -60,7 +60,9 @@ void castling_rook_squares(Move m, Square& rook_from, Square& rook_to) {
 }  // namespace
 
 Position::Position() {
-  bitboards::init();
+  // Build the lookup tables exactly once (thread-safe static initialisation).
+  static const bool tables_ready = (bitboards::init(), zobrist::init(), true);
+  (void)tables_ready;
   set_fen(kStartFen);
 }
 
@@ -204,8 +206,21 @@ bool Position::set_fen(std::string_view fen, std::string* error) {
     return fail(error, "side not to move is in check");
   }
 
+  p.st_.key = p.compute_key();
   *this = p;
   return true;
+}
+
+zobrist::Key Position::compute_key() const {
+  zobrist::Key k = 0;
+  for (Bitboard b = pieces(); b;) {
+    const Square s = pop_lsb(b);
+    k ^= zobrist::psq[board_[s]][s];
+  }
+  k ^= zobrist::castling[st_.castling];
+  if (st_.ep_square != NO_SQUARE) k ^= zobrist::ep_file[file_of(st_.ep_square)];
+  if (side_ == BLACK) k ^= zobrist::side;
+  return k;
 }
 
 std::string Position::fen() const {
@@ -278,6 +293,11 @@ void Position::make_move(Move m) {
   const Square to = m.to();
   const Piece pc = board_[from];
 
+  // The hash is updated alongside the board: XOR out what disappears, XOR in
+  // what appears. Side to move flips on every move.
+  zobrist::Key k = st_.key ^ zobrist::side;
+  if (st_.ep_square != NO_SQUARE) k ^= zobrist::ep_file[file_of(st_.ep_square)];
+
   st_.ep_square = NO_SQUARE;
   st_.captured = NO_PIECE;
   ++st_.halfmove_clock;
@@ -288,16 +308,20 @@ void Position::make_move(Move m) {
   if (m.is_capture()) {
     const Square cap_sq = m.is_en_passant() ? to - pawn_push(us) : to;
     st_.captured = board_[cap_sq];
+    k ^= zobrist::psq[st_.captured][cap_sq];
     remove_piece(cap_sq);
     st_.halfmove_clock = 0;
   }
 
   // 2. Move the piece (and the rook, when castling).
   move_piece(from, to);
+  k ^= zobrist::psq[pc][from] ^ zobrist::psq[pc][to];
   if (m.is_castle()) {
     Square rook_from, rook_to;
     castling_rook_squares(m, rook_from, rook_to);
+    const Piece rook = board_[rook_from];
     move_piece(rook_from, rook_to);
+    k ^= zobrist::psq[rook][rook_from] ^ zobrist::psq[rook][rook_to];
   }
 
   // 3. Pawn specifics: reset the 50-move clock, swap in the promoted piece,
@@ -305,14 +329,21 @@ void Position::make_move(Move m) {
   if (type_of(pc) == PAWN) {
     st_.halfmove_clock = 0;
     if (m.is_promotion()) {
+      const Piece promoted = make_piece(us, m.promotion_type());
       remove_piece(to);
-      put_piece(make_piece(us, m.promotion_type()), to);
+      put_piece(promoted, to);
+      k ^= zobrist::psq[pc][to] ^ zobrist::psq[promoted][to];
     } else if (m.flag() == Move::DOUBLE_PUSH) {
       st_.ep_square = from + pawn_push(us);
+      k ^= zobrist::ep_file[file_of(st_.ep_square)];
     }
   }
 
+  k ^= zobrist::castling[st_.castling];
   st_.castling &= kCastlingMask[from] & kCastlingMask[to];
+  k ^= zobrist::castling[st_.castling];
+
+  st_.key = k;
   side_ = them;
 }
 
