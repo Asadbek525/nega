@@ -1,5 +1,6 @@
 #include <string>
 
+#include "eval.hpp"
 #include "movegen.hpp"
 #include "position.hpp"
 #include "search.hpp"
@@ -106,8 +107,21 @@ TEST_CASE(quiescence_avoids_horizon_effect) {
 }
 
 TEST_CASE(quiescence_resolves_exchange_sequence) {
-  // exd5 wins the knight: the recapture Qxd5 would lose the queen to Nxd5,
-  // so Black does not recapture. Nxd5 instead only trades knights.
-  const SearchResult r = search_fen("3qk3/8/8/3n4/4P3/2N5/8/4K3 w - - 0 1", 1);
-  CHECK_EQ(r.best.to_uci(), std::string("e4d5"));
+  // Either capture on d5 wins the knight outright: after exd5 the recapture
+  // Qxd5 loses the queen to Nxd5, and after Nxd5 it loses it to exd5.
+  // Quiescence must see that Black cannot recapture.
+  const char* fen = "3qk3/8/8/3n4/4P3/2N5/8/4K3 w - - 0 1";
+  const SearchResult r = search_fen(fen, 1);
+  const std::string best = r.best.to_uci();
+  CHECK(best == "e4d5" || best == "c3d5");
+  // White is still behind (N+P against Q), but a whole knight better off.
+  Position root;
+  CHECK(root.set_fen(fen));
+  CHECK(r.score > evaluate(root) + 250);
+}
+
+TEST_CASE(quiescence_refuses_losing_exchange) {
+  // QxN on d5 wins a knight but the pawn on e6 recaptures the queen.
+  const SearchResult r = search_fen("4k3/8/4p3/3n4/8/8/8/3QK3 w - - 0 1", 1);
+  CHECK(r.best.to_uci() != std::string("d1d5"));
 }

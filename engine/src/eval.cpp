@@ -3,11 +3,13 @@
 #include <algorithm>
 
 #include "bitboard.hpp"
+#include "pst.hpp"
 
 namespace nega {
 
 const TermInfo kTermInfo[TERM_NB] = {
     {"material", "Material"},
+    {"placement", "Piece placement"},
 };
 
 int game_phase(const Position& pos) {
@@ -29,8 +31,12 @@ namespace {
 
 // Accumulates every term for one colour.
 void evaluate_side(const Position& pos, Color us, EvalTrace& t) {
-  for (int pt = PAWN; pt < KING; ++pt) {
-    t.raw[TERM_MATERIAL][us] += kMaterial[pt] * popcount(pos.pieces(us, PieceType(pt)));
+  for (int pt = PAWN; pt <= KING; ++pt) {
+    for (Bitboard b = pos.pieces(us, PieceType(pt)); b;) {
+      const int i = pst::pst_index(us, pop_lsb(b));
+      t.raw[TERM_MATERIAL][us] += kMaterial[pt];
+      t.raw[TERM_PST][us] += ScorePair{pst::kMg[pt][i], pst::kEg[pt][i]};
+    }
   }
 }
 

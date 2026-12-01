@@ -157,3 +157,20 @@ TEST_CASE(eval_is_colour_symmetric) {
     }
   }
 }
+
+TEST_CASE(eval_pst_rewards_good_squares) {
+  // Endgame: a white pawn on e7 is worth far more than one on e2, and a
+  // black pawn on e2 likewise (the tables flip for Black).
+  EvalTrace a, b;
+  evaluate(from_fen("4k3/4P3/8/8/8/8/8/K7 w - - 0 1"), a);
+  evaluate(from_fen("4k3/8/8/8/8/8/4P3/K7 w - - 0 1"), b);
+  CHECK(a.raw[TERM_PST][WHITE].eg > b.raw[TERM_PST][WHITE].eg + 100);
+  evaluate(from_fen("k7/8/8/8/8/8/4p3/4K3 b - - 0 1"), a);
+  evaluate(from_fen("k7/4p3/8/8/8/8/8/4K3 b - - 0 1"), b);
+  CHECK(a.raw[TERM_PST][BLACK].eg > b.raw[TERM_PST][BLACK].eg + 100);
+
+  // Middlegame: a centralised knight beats a knight in the corner.
+  evaluate(from_fen("4k3/8/8/8/4N3/8/8/4K3 w - - 0 1"), a);
+  evaluate(from_fen("4k3/8/8/8/8/8/8/N3K3 w - - 0 1"), b);
+  CHECK(a.raw[TERM_PST][WHITE].mg > b.raw[TERM_PST][WHITE].mg);
+}

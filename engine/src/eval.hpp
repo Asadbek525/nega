@@ -43,7 +43,11 @@ struct ScorePair {
 };
 
 // The named components of the evaluation.
-enum Term : int { TERM_MATERIAL, TERM_NB };
+enum Term : int {
+  TERM_MATERIAL,
+  TERM_PST,  // piece placement
+  TERM_NB
+};
 
 struct TermInfo {
   const char* id;     // stable machine name, used in JSON
