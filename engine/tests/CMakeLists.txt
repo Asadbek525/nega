@@ -10,6 +10,7 @@ add_executable(nega_tests
   test_timeman.cpp
   test_tt.cpp
   test_types.cpp
+  test_uci.cpp
   test_version.cpp
 )
 target_link_libraries(nega_tests PRIVATE nega_core)

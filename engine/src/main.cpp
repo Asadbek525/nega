@@ -1,9 +1,9 @@
 // Command-line entry point.
 //
-// Milestone 1 exposes the move generator for testing and debugging:
+// With no arguments the engine speaks UCI on stdin/stdout, which is what
+// chess GUIs expect. A few subcommands exist for testing and debugging:
 //   nega perft  <depth> [fen] [moves m1 m2 ...]
 //   nega divide <depth> [fen] [moves m1 m2 ...]
-// The UCI protocol loop arrives in milestone 2.
 
 #include <chrono>
 #include <cstdlib>
@@ -14,6 +14,7 @@
 #include "movegen.hpp"
 #include "perft.hpp"
 #include "position.hpp"
+#include "uci.hpp"
 #include "version.hpp"
 
 namespace {
@@ -70,6 +71,7 @@ int main(int argc, char** argv) {
     if (cmd == "divide") return run_perft(argc, argv, true);
     return usage();
   }
-  std::cout << nega::engine_name() << ' ' << nega::engine_version() << '\n';
+  nega::UciEngine engine([](const std::string& line) { std::cout << line << std::endl; });
+  engine.loop(std::cin);
   return 0;
 }

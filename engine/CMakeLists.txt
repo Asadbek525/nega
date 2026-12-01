@@ -50,11 +50,14 @@ add_library(nega_core STATIC
   src/timeman.cpp
   src/tt.cpp
   src/types.cpp
+  src/uci.cpp
   src/zobrist.cpp
   src/version.cpp
 )
 target_include_directories(nega_core PUBLIC src)
-target_link_libraries(nega_core PUBLIC nega_warnings)
+# The UCI front end runs the search on its own thread.
+find_package(Threads REQUIRED)
+target_link_libraries(nega_core PUBLIC nega_warnings Threads::Threads)
 
 # Engine executable.
 add_executable(nega src/main.cpp)
