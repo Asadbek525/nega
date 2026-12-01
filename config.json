@@ -1,0 +1,145 @@
+{
+    "resign": {
+        "move_count": 1,
+        "score": 0,
+        "twosided": false,
+        "enabled": false
+    },
+    "draw": {
+        "move_number": 0,
+        "move_count": 1,
+        "score": 0,
+        "enabled": false
+    },
+    "maxmoves": {
+        "move_count": 1,
+        "enabled": false
+    },
+    "tb_adjudication": {
+        "syzygy_dirs": "",
+        "max_pieces": 0,
+        "ignore_50_move_rule": false,
+        "enabled": false
+    },
+    "opening": {
+        "file": "/private/tmp/claude-501/-Users-devasadbek--claude-spares-spare-e1qZuq/d4fc86b8-ce87-40fd-a958-f4e61f0e4e1a/scratchpad/fc/openings.epd",
+        "format": 0,
+        "order": 1,
+        "plies": -1,
+        "start": 1
+    },
+    "pgn": {
+        "additional_lines_rgx": [],
+        "event_name": "Fastchess Tournament",
+        "site": "?",
+        "file": "/private/tmp/claude-501/-Users-devasadbek--claude-spares-spare-e1qZuq/d4fc86b8-ce87-40fd-a958-f4e61f0e4e1a/scratchpad/fc/selfplay.pgn",
+        "notation": 0,
+        "append_file": true,
+        "track_nodes": false,
+        "track_seldepth": false,
+        "track_nps": false,
+        "track_hashfull": false,
+        "track_tbhits": false,
+        "track_timeleft": false,
+        "track_latency": false,
+        "track_pv": false,
+        "min": false,
+        "crc": false
+    },
+    "epd": {
+        "file": "",
+        "append_file": true
+    },
+    "sprt": {
+        "alpha": 0.0,
+        "beta": 0.0,
+        "elo0": 0.0,
+        "elo1": 0.0,
+        "model": "normalized",
+        "enabled": false
+    },
+    "config_name": "config.json",
+    "output": 0,
+    "seed": 4268810985590529117,
+    "variant": 0,
+    "type": 0,
+    "gauntlet_seeds": 1,
+    "ratinginterval": 10,
+    "scoreinterval": 1,
+    "wait": 0,
+    "autosaveinterval": 20,
+    "games": 2,
+    "rounds": 100,
+    "concurrency": 4,
+    "force_concurrency": false,
+    "recover": false,
+    "noswap": false,
+    "reverse": false,
+    "report_penta": true,
+    "affinity": false,
+    "check_mate_pvs": false,
+    "show_latency": false,
+    "log": {
+        "file": "/private/tmp/claude-501/-Users-devasadbek--claude-spares-spare-e1qZuq/d4fc86b8-ce87-40fd-a958-f4e61f0e4e1a/scratchpad/fc/fastchess.log",
+        "level": 3,
+        "append_file": true,
+        "compress": false,
+        "realtime": true,
+        "engine_coms": false
+    },
+    "engines": [
+        {
+            "name": "Nega-A",
+            "dir": "",
+            "cmd": "/private/tmp/claude-501/-Users-devasadbek--claude-spares-spare-e1qZuq/d4fc86b8-ce87-40fd-a958-f4e61f0e4e1a/scratchpad/fc/nega",
+            "args": "",
+            "restart": false,
+            "options": [],
+            "limit": {
+                "tc": {
+                    "increment": 20,
+                    "fixed_time": 0,
+                    "time": 2000,
+                    "moves": 0,
+                    "timemargin": 0
+                },
+                "nodes": 0,
+                "plies": 0
+            },
+            "variant": 0
+        },
+        {
+            "name": "Nega-B",
+            "dir": "",
+            "cmd": "/private/tmp/claude-501/-Users-devasadbek--claude-spares-spare-e1qZuq/d4fc86b8-ce87-40fd-a958-f4e61f0e4e1a/scratchpad/fc/nega",
+            "args": "",
+            "restart": false,
+            "options": [],
+            "limit": {
+                "tc": {
+                    "increment": 20,
+                    "fixed_time": 0,
+                    "time": 2000,
+                    "moves": 0,
+                    "timemargin": 0
+                },
+                "nodes": 0,
+                "plies": 0
+            },
+            "variant": 0
+        }
+    ],
+    "stats": {
+        "Nega-A vs Nega-B": {
+            "wins": 34,
+            "losses": 23,
+            "draws": 143,
+            "penta_WW": 3,
+            "penta_WD": 14,
+            "penta_WL": 14,
+            "penta_DD": 62,
+            "penta_LD": 5,
+            "penta_LL": 2
+        }
+    }
+}

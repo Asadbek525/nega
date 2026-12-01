@@ -1,26 +1,159 @@
+#include <cctype>
+#include <sstream>
+#include <string>
+#include <vector>
+
 #include "eval.hpp"
+#include "movegen.hpp"
 #include "position.hpp"
 #include "test_framework.hpp"
 
 using namespace nega;
+
+namespace {
+
+Position from_fen(const std::string& fen) {
+  Position pos;
+  std::string err;
+  if (!pos.set_fen(fen, &err)) std::cerr << "bad test FEN: " << fen << " (" << err << ")\n";
+  return pos;
+}
+
+// The same position with colours swapped and the board flipped vertically.
+// A correct evaluation must score it identically for the side to move.
+std::string mirror_fen(const std::string& fen) {
+  std::istringstream in(fen);
+  std::string placement, side, castling, ep, half = "0", full = "1";
+  in >> placement >> side >> castling >> ep >> half >> full;
+
+  std::vector<std::string> ranks;
+  std::string rank;
+  for (char c : placement + "/") {
+    if (c == '/') {
+      ranks.push_back(rank);
+      rank.clear();
+    } else {
+      rank += std::isupper(static_cast<unsigned char>(c)) ? char(std::tolower(c))
+                                                          : char(std::toupper(c));
+    }
+  }
+  std::string out;
+  for (auto it = ranks.rbegin(); it != ranks.rend(); ++it) out += (out.empty() ? "" : "/") + *it;
+
+  std::string cr;
+  for (char c : castling) {
+    cr += c == '-'                                      ? c
+          : std::isupper(static_cast<unsigned char>(c)) ? char(std::tolower(c))
+                                                        : char(std::toupper(c));
+  }
+  // Keep castling letters in canonical KQkq order.
+  std::string canon;
+  for (char c : std::string("KQkq"))
+    if (cr.find(c) != std::string::npos) canon += c;
+  if (canon.empty()) canon = "-";
+
+  std::string mep = ep;
+  if (ep != "-") mep[1] = ep[1] == '3' ? '6' : '3';
+  return out + ' ' + (side == "w" ? "b" : "w") + ' ' + canon + ' ' + mep + ' ' + half + ' ' + full;
+}
+
+// Positions used for the exact-sum and symmetry checks: the perft test
+// positions plus every position reached by short random walks from them.
+std::vector<std::string> sample_positions() {
+  const char* seeds[] = {
+      "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+      "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+      "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+      "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
+      "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
+      "8/8/4k3/3p4/3P4/4K3/8/8 w - - 0 1",
+      "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1",
+  };
+  std::vector<std::string> out;
+  std::uint64_t rng = 0x9E3779B97F4A7C15ULL;
+  for (const char* seed : seeds) {
+    out.push_back(seed);
+    for (int walk = 0; walk < 12; ++walk) {
+      Position pos = from_fen(seed);
+      for (int ply = 0; ply < 24; ++ply) {
+        MoveList moves;
+        generate_legal(pos, moves);
+        if (moves.empty()) break;
+        rng ^= rng << 13, rng ^= rng >> 7, rng ^= rng << 17;
+        pos.make_move(moves[int(rng % std::uint64_t(moves.size()))]);
+        out.push_back(pos.fen());
+      }
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE(eval_mirror_fen_helper) {
+  CHECK_EQ(mirror_fen("r3k2r/8/8/8/4P3/8/8/R3K1R1 b Qk e3 0 1"),
+           std::string("r3k1r1/8/8/4p3/8/8/8/R3K2R w Kq e6 0 1"));
+}
 
 TEST_CASE(eval_start_position_is_balanced) {
   Position pos;
   CHECK_EQ(evaluate(pos), 0);
 }
 
-TEST_CASE(eval_is_relative_to_side_to_move) {
+TEST_CASE(eval_phase) {
   Position pos;
-  // White is a queen up.
-  CHECK(pos.set_fen("4k3/8/8/8/8/8/8/3QK3 w - - 0 1"));
-  CHECK_EQ(evaluate(pos), kPieceValue[QUEEN]);
-  CHECK(pos.set_fen("4k3/8/8/8/8/8/8/3QK3 b - - 0 1"));
-  CHECK_EQ(evaluate(pos), -kPieceValue[QUEEN]);
+  CHECK_EQ(game_phase(pos), kMaxPhase);
+  CHECK_EQ(game_phase(from_fen("4k3/pppppppp/8/8/8/8/PPPPPPPP/4K3 w - - 0 1")), 0);
+  CHECK_EQ(game_phase(from_fen("3qk3/8/8/8/8/8/8/R3K3 w - - 0 1")), 4 + 2);
+  // Extra queens from promotion do not push the phase beyond the maximum.
+  CHECK_EQ(game_phase(from_fen("qqqqkqqq/8/8/8/8/8/8/QQQQKQQQ w - - 0 1")), kMaxPhase);
 }
 
-TEST_CASE(eval_counts_every_piece_type) {
-  Position pos;
-  // White: R+B+N+P = 500+330+320+100; black: Q = 900.
-  CHECK(pos.set_fen("3qk3/8/8/8/8/8/P7/RBN1K3 w - - 0 1"));
-  CHECK_EQ(evaluate(pos), 1250 - 900);
+TEST_CASE(eval_taper_blends_and_is_symmetric) {
+  const ScorePair s{100, 20};
+  CHECK_EQ(taper(s, kMaxPhase), 100);
+  CHECK_EQ(taper(s, 0), 20);
+  CHECK_EQ(taper(s, kMaxPhase / 2), 60);
+  for (int phase = 0; phase <= kMaxPhase; ++phase) {
+    CHECK_EQ(taper(ScorePair{-37, 11}, phase), -taper(ScorePair{37, -11}, phase));
+  }
+}
+
+TEST_CASE(eval_is_relative_to_side_to_move) {
+  Position w = from_fen("4k3/8/8/8/8/8/8/3QK3 w - - 0 1");
+  Position b = from_fen("4k3/8/8/8/8/8/8/3QK3 b - - 0 1");
+  CHECK(evaluate(w) > 800);
+  CHECK_EQ(evaluate(b), -evaluate(w));
+}
+
+TEST_CASE(eval_terms_sum_exactly_to_score) {
+  int checked = 0;
+  for (const std::string& fen : sample_positions()) {
+    const Position pos = from_fen(fen);
+    EvalTrace t;
+    const Score s = evaluate(pos, t);
+    int sum = 0;
+    for (int term = 0; term < TERM_NB; ++term) {
+      sum += t.net(Term(term));
+      for (Color c : {WHITE, BLACK}) CHECK_EQ(t.tapered[term][c], taper(t.raw[term][c], t.phase));
+    }
+    CHECK_EQ(sum, t.white_pov);
+    CHECK_EQ(s, pos.side_to_move() == WHITE ? sum : -sum);
+    CHECK_EQ(s, evaluate(pos));  // the traced and untraced paths agree
+    ++checked;
+  }
+  CHECK(checked > 500);
+}
+
+TEST_CASE(eval_is_colour_symmetric) {
+  for (const std::string& fen : sample_positions()) {
+    const Position pos = from_fen(fen);
+    const Position mirrored = from_fen(mirror_fen(fen));
+    if (evaluate(pos) != evaluate(mirrored)) {
+      std::cerr << "  asymmetric: " << fen << '\n';
+      CHECK_EQ(evaluate(pos), evaluate(mirrored));
+      break;
+    }
+  }
 }

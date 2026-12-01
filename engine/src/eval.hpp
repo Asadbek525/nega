@@ -1,11 +1,23 @@
 #pragma once
 
-// Static evaluation.
+// Static evaluation: a hand-crafted, *explainable* score for a position.
 //
-// Milestone 2 placeholder: material only. The search only needs *some*
-// score to work with, and keeping this trivial makes search bugs easier to
-// spot. Milestone 3 replaces the body with a tapered, explainable
-// evaluation; the interface stays the same.
+// Every evaluation term is accumulated separately, per colour, as a pair of
+// middlegame/endgame values. The final score is assembled from those parts,
+// so the breakdown that `explain` shows is not a reconstruction: it is the
+// exact arithmetic the search itself uses.
+//
+// Tapering: a term often matters differently in the middlegame and the
+// endgame (a centralised king is bad early and good late). Each term has an
+// (mg, eg) pair, and the game phase (from the remaining pieces) blends them:
+//
+//   tapered = (mg * phase + eg * (24 - phase)) / 24
+//
+// Each term is tapered on its own and the final score is the sum of the
+// tapered terms. Summing first and tapering once would round differently,
+// and the parts would no longer add up exactly to the total.
+
+#include <cstdint>
 
 #include "position.hpp"
 #include "types.hpp"
@@ -15,12 +27,59 @@ namespace nega {
 // Scores are in centipawns.
 using Score = int;
 
-// Material values in centipawns, indexed by PieceType. The king has no
-// material value: it can never be captured.
-inline constexpr Score kPieceValue[PIECE_TYPE_NB] = {100, 320, 330, 500, 900, 0};
+struct ScorePair {
+  int mg = 0;
+  int eg = 0;
+
+  constexpr ScorePair() = default;
+  constexpr ScorePair(int m, int e) : mg(m), eg(e) {}
+
+  constexpr ScorePair operator+(ScorePair o) const { return {mg + o.mg, eg + o.eg}; }
+  constexpr ScorePair operator-(ScorePair o) const { return {mg - o.mg, eg - o.eg}; }
+  constexpr ScorePair operator*(int k) const { return {mg * k, eg * k}; }
+  constexpr ScorePair& operator+=(ScorePair o) { return *this = *this + o; }
+  constexpr ScorePair& operator-=(ScorePair o) { return *this = *this - o; }
+  constexpr bool operator==(const ScorePair&) const = default;
+};
+
+// The named components of the evaluation.
+enum Term : int { TERM_MATERIAL, TERM_NB };
+
+struct TermInfo {
+  const char* id;     // stable machine name, used in JSON
+  const char* label;  // human-readable name
+};
+extern const TermInfo kTermInfo[TERM_NB];
+
+// Game phase: 24 with all pieces on the board, 0 with only kings and pawns.
+inline constexpr int kMaxPhase = 24;
+inline constexpr int kPhaseWeight[PIECE_TYPE_NB] = {0, 1, 1, 2, 4, 0};
+
+// Material values (PeSTO), indexed by PieceType.
+inline constexpr ScorePair kMaterial[PIECE_TYPE_NB] = {
+    {82, 94}, {337, 281}, {365, 297}, {477, 512}, {1025, 936}, {0, 0},
+};
+
+// Full breakdown of one evaluation.
+struct EvalTrace {
+  // Contribution of each term for each colour, from that colour's point of
+  // view (positive = good for that colour).
+  ScorePair raw[TERM_NB][COLOR_NB] = {};
+  int tapered[TERM_NB][COLOR_NB] = {};
+  int phase = 0;
+  Score white_pov = 0;  // sum over terms of (white - black)
+  Score score = 0;      // from the side to move's point of view
+
+  int net(Term t) const { return tapered[t][WHITE] - tapered[t][BLACK]; }
+};
+
+int game_phase(const Position& pos);
+int taper(ScorePair s, int phase);
 
 // Static evaluation from the point of view of the side to move: positive
 // means the side to move is better. Negamax relies on this convention.
 Score evaluate(const Position& pos);
+// Same evaluation, also filling in the full breakdown.
+Score evaluate(const Position& pos, EvalTrace& trace);
 
 }  // namespace nega
