@@ -8,9 +8,9 @@ A chess engine written from scratch in C++20 that doesn't just give you a number
 every evaluation down into named components (material, piece placement, mobility, king
 safety, pawn structure, …) so you can see *why* a position is better.
 
-> 🚧 Work in progress. Milestones 1–3 (perft-verified move generation, alpha-beta search,
-> UCI, explainable evaluation) are complete; the web app with the "Why?" panel comes
-> after the testing infrastructure.
+> 🚧 Work in progress. Milestones 1–4 (perft-verified move generation, alpha-beta search,
+> UCI, explainable evaluation, SPRT testing infrastructure) are complete; the web app with
+> the "Why?" panel comes next.
 
 ## Features (so far)
 
@@ -27,7 +27,10 @@ safety, pawn structure, …) so you can see *why* a position is better.
 - Tapered hand-crafted evaluation: material, piece-square tables, pawn structure,
   mobility, king safety, bishop pair, rooks on open files
 - **`explain` mode:** the evaluation broken down into named terms, as a table or JSON
-- No third-party dependencies
+- Strength testing in Python: one command plays two versions against each other and
+  reports the Elo difference with error bars, or runs an SPRT; rating estimate against
+  strength-limited Stockfish
+- No third-party dependencies in the engine; the Python tools use only the standard library
 
 ## Board representation
 
@@ -212,7 +215,7 @@ it to any UCI chess GUI as an engine, or talk to it directly:
 ```text
 $ ./build/nega
 uci
-id name Nega 0.2.0
+id name Nega 0.3.0
 ...
 uciok
 position fen 6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1
@@ -280,14 +283,91 @@ uses SPRT instead of eyeballing results.
 CI (GitHub Actions) builds with GCC and Clang on Linux and Apple Clang on macOS with
 `-Werror`; runs the unit tests, perft suite, mate suite and a short self-play match; runs
 the tests again under AddressSanitizer + UndefinedBehaviorSanitizer and under
-ThreadSanitizer (the search runs on its own thread); and checks `clang-format`.
+ThreadSanitizer (the search runs on its own thread); runs the Python tools' unit tests;
+and checks `clang-format`.
+
+## Measuring strength (`tools/`)
+
+Unit tests show that the code does what it was written to do; they cannot show that a
+change makes the engine *play better*. That needs games — many of them, because chess
+results are noisy. The tools in `tools/` (Python 3, standard library only) make that a
+single command:
+
+```bash
+python3 tools/match.py --sprt                     # working tree vs HEAD, until an SPRT decides
+python3 tools/match.py --test v0.3.0 --base v0.2.0 --games 400
+python3 tools/gauntlet.py --levels 2000 2300 2600 # rating vs strength-limited Stockfish
+```
+
+| Script | What it does |
+|---|---|
+| `match.py` | Builds two versions, plays them against each other with [fastchess](https://github.com/Disservin/fastchess), reports Elo ± error bars, nElo, LOS and the SPRT verdict |
+| `gauntlet.py` | Plays Stockfish at several `UCI_Elo` levels and fits one rating to all results |
+| `build_engine.py` | Builds any git revision (tag, branch, commit, or `WORKTREE` for uncommitted edits) in Release mode via `git archive`, cached by commit hash |
+| `make_book.py` | Generates the balanced opening book `tools/books/nega-8ply.epd` with Stockfish |
+| `nega_stats.py` | The statistics: Elo, confidence intervals, LOS, SPRT log-likelihood ratio, anchored rating |
+
+Requirements: Python ≥ 3.10, CMake, `fastchess` on `PATH` (or `$FASTCHESS`), and `stockfish`
+for the gauntlet and the book generator. Every run writes its PGN, logs and a
+`report.json` to the git-ignored `matches/` directory.
+
+**How a change is tested.**
+
+- *Paired openings.* Every opening from the book is played twice, once with each colour.
+  The two games form a pair with five possible outcomes for the engine under test (0, ½,
+  1, 1½ or 2 points — the *pentanomial* distribution). Measuring the variance of pair
+  scores instead of single games cancels most of the luck of the opening, so error bars
+  are honest and narrower.
+- *Elo with error bars.* The mean score s becomes a rating difference with
+  `Elo = −400 · log10(1/s − 1)`; the 95 % interval is computed on the score from the pair
+  variance and mapped through the same curve. nElo (normalised Elo) divides the score
+  advantage by its own standard deviation, so it does not depend on the draw rate.
+- *SPRT.* A fixed-length match wastes games: clear results are known early, close ones
+  need thousands. A sequential probability ratio test compares two hypotheses after every
+  pair — H0 "the change is worth `elo0`" and H1 "it is worth `elo1`" — and stops as soon as
+  the evidence is strong enough for either, with error rates α and β (default 5 % each).
+  It uses the *generalised* log-likelihood ratio: for each hypothesis, the most likely
+  pentanomial distribution with exactly that expected score, found by a one-dimensional
+  root search.
+- *Cross-checked.* The statistics are computed from the PGN by `nega_stats.py`, not copied
+  from fastchess, and printed next to fastchess's own summary; the unit tests check them
+  against numbers fastchess reported and against fastchess's own SPRT test cases.
+- *Opening book.* 2000 positions after 8 plies, each move picked at random among
+  Stockfish's best moves (within 40 cp of the best), kept only if a depth-14 search scores
+  the final position within ±50 cp. Seeds are per opening, so the book is reproducible.
+
+**Results.** All runs on an Apple Silicon laptop, 12 games in parallel, Hash 16 MB.
+
+| Test | Games | Result | Elo (95 %) | SPRT |
+|---|---|---|---|---|
+| v0.3.0 vs v0.2.0 (evaluation added), 8 s + 0.08 s | 208 | +180 =28 −0 | **+457 ± 70** | [0, 10]: **H1 accepted** after 7 minutes |
+| HEAD vs HEAD (null test), 4 s + 0.04 s | 3367 | +1014 =1342 −1011 | **+0.4 ± 7.7** | [0, 10]: **H0 accepted** |
+
+The null test is the sanity check of the whole pipeline: two identical engines must come
+out equal, and an SPRT must reject the "improvement". Both did. In every match the LLR,
+Elo and error bars from `nega_stats.py` matched fastchess's own figures.
+
+**Rating estimate (v0.3.0).** 100 games against each of three strength-limited Stockfish 19
+levels at 10 s + 0.1 s, all 300 games ending normally:
+
+| Opponent (`UCI_Elo`) | Result | Score | Performance |
+|---|---|---|---|
+| 2000 | +75 =13 −12 | 81.5 % | 2258 |
+| 2300 | +63 =12 −25 | 69.0 % | 2439 |
+| 2600 | +27 =21 −52 | 37.5 % | 2511 |
+
+Maximum-likelihood fit over all three: **about 2430 ± 49** on Stockfish's `UCI_Elo` scale.
+Take the absolute number with a grain of salt: Stockfish calibrates `UCI_Elo` at its own
+time control and hardware, not at 10 s + 0.1 s on this laptop. The figure is most useful for tracking progress between Nega versions. (A first run had Stockfish lose 7 games
+on time by a few milliseconds with 12 games in parallel; the gauntlet now gives it 100 ms
+of move overhead, and reports abnormal endings by the engine that lost.)
 
 ## Roadmap
 
 1. Board representation + legal move generation (perft-verified) — **done**
 2. Search + UCI protocol — **done**
 3. Evaluation + `explain` mode — **done**
-4. Testing infrastructure (SPRT, Elo estimation)
+4. Testing infrastructure (SPRT, Elo estimation) — **done**
 5. Web app (WebAssembly) with a "Why?" panel
 6. Lichess BOT account
 7. (Optional) Eval tuning / NNUE experiment
