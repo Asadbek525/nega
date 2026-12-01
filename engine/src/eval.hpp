@@ -46,6 +46,9 @@ struct ScorePair {
 enum Term : int {
   TERM_MATERIAL,
   TERM_PST,  // piece placement
+  TERM_DOUBLED_PAWNS,
+  TERM_ISOLATED_PAWNS,
+  TERM_PASSED_PAWNS,
   TERM_NB
 };
 
@@ -62,6 +65,16 @@ inline constexpr int kPhaseWeight[PIECE_TYPE_NB] = {0, 1, 1, 2, 4, 0};
 // Material values (PeSTO), indexed by PieceType.
 inline constexpr ScorePair kMaterial[PIECE_TYPE_NB] = {
     {82, 94}, {337, 281}, {365, 297}, {477, 512}, {1025, 936}, {0, 0},
+};
+
+// Pawn structure. Doubled: per extra pawn on a file. Isolated: per pawn with
+// no friendly pawn on an adjacent file. Passed: by rank from the pawn's own
+// side (index 0 = its first rank); much more valuable in the endgame, when
+// fewer pieces can stop it.
+inline constexpr ScorePair kDoubledPawn{-10, -25};
+inline constexpr ScorePair kIsolatedPawn{-12, -15};
+inline constexpr ScorePair kPassedPawn[8] = {
+    {0, 0}, {0, 5}, {5, 10}, {10, 20}, {20, 35}, {35, 60}, {60, 100}, {0, 0},
 };
 
 // Full breakdown of one evaluation.

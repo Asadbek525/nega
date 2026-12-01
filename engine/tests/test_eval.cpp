@@ -174,3 +174,43 @@ TEST_CASE(eval_pst_rewards_good_squares) {
   evaluate(from_fen("4k3/8/8/8/8/8/8/N3K3 w - - 0 1"), b);
   CHECK(a.raw[TERM_PST][WHITE].mg > b.raw[TERM_PST][WHITE].mg);
 }
+
+namespace {
+ScorePair raw_term(const char* fen, Term term, Color c) {
+  EvalTrace t;
+  evaluate(from_fen(fen), t);
+  return t.raw[term][c];
+}
+}  // namespace
+
+TEST_CASE(eval_doubled_pawns) {
+  // Two white pawns on the e-file: one doubled-pawn penalty; three: two.
+  CHECK(raw_term("4k3/8/8/8/4P3/4P3/8/4K3 w - - 0 1", TERM_DOUBLED_PAWNS, WHITE) == kDoubledPawn);
+  CHECK(raw_term("4k3/8/8/4P3/4P3/4P3/8/4K3 w - - 0 1", TERM_DOUBLED_PAWNS, WHITE) ==
+        kDoubledPawn * 2);
+  CHECK(raw_term("4k3/8/8/8/3PP3/8/8/4K3 w - - 0 1", TERM_DOUBLED_PAWNS, WHITE) == ScorePair{});
+}
+
+TEST_CASE(eval_isolated_pawns) {
+  // a2 and c2 are isolated from each other; d2 rescues c2.
+  CHECK(raw_term("4k3/8/8/8/8/8/P1P5/4K3 w - - 0 1", TERM_ISOLATED_PAWNS, WHITE) ==
+        kIsolatedPawn * 2);
+  CHECK(raw_term("4k3/8/8/8/8/8/P1PP4/4K3 w - - 0 1", TERM_ISOLATED_PAWNS, WHITE) == kIsolatedPawn);
+  // Black pawns are judged the same way.
+  CHECK(raw_term("4k3/p7/8/8/8/8/8/4K3 w - - 0 1", TERM_ISOLATED_PAWNS, BLACK) == kIsolatedPawn);
+}
+
+TEST_CASE(eval_passed_pawns) {
+  // White pawn on e5 with no black pawns on d/e/f ahead: passed, rank 5.
+  CHECK(raw_term("4k3/8/8/4P3/8/8/8/4K3 w - - 0 1", TERM_PASSED_PAWNS, WHITE) == kPassedPawn[4]);
+  // A black pawn on d6 can capture it on its way: not passed.
+  CHECK(raw_term("4k3/8/3p4/4P3/8/8/8/4K3 w - - 0 1", TERM_PASSED_PAWNS, WHITE) == ScorePair{});
+  // A black pawn behind it (d4) does not stop it.
+  CHECK(raw_term("4k3/8/8/4P3/3p4/8/8/4K3 w - - 0 1", TERM_PASSED_PAWNS, WHITE) == kPassedPawn[4]);
+  // Black passed pawn on c2 is on its 7th rank.
+  CHECK(raw_term("4k3/8/8/8/8/8/2p5/4K3 w - - 0 1", TERM_PASSED_PAWNS, BLACK) == kPassedPawn[6]);
+  // Doubled passed pawns: only the front one counts.
+  CHECK(raw_term("4k3/8/4P3/4P3/8/8/8/4K3 w - - 0 1", TERM_PASSED_PAWNS, WHITE) == kPassedPawn[5]);
+  // The bonus grows as the pawn advances.
+  for (int r = 1; r < 6; ++r) CHECK(kPassedPawn[r + 1].eg > kPassedPawn[r].eg);
+}
