@@ -1,9 +1,9 @@
 #include "search.hpp"
 
 #include <chrono>
-#include <utility>
 
 #include "movegen.hpp"
+#include "movepick.hpp"
 
 namespace nega {
 
@@ -24,6 +24,8 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
   stop_.store(false, std::memory_order_relaxed);
   nodes_ = 0;
   tt_.new_search();
+  history_.age();
+  for (auto& k : killers_) k[0] = k[1] = Move::none();
 
   SearchResult result;
 
@@ -106,22 +108,19 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta) {
 
   MoveList moves;
   generate_pseudo_legal(pos_, moves);
+  MovePicker picker(pos_, moves, tt_move, killers_[ply], &history_);
 
-  // Try the TT move first: it was best last time, so it is likely to be
-  // best (or at least cause a cutoff) again. Full move ordering follows.
-  for (int i = 0; i < moves.size(); ++i) {
-    if (moves[i] == tt_move) {
-      std::swap(moves[0], moves[i]);
-      break;
-    }
-  }
-
+  const Color us = pos_.side_to_move();
   const Score original_alpha = alpha;
   Score best = -kInfinite;
   Move best_move = Move::none();
   int legal_moves = 0;
+  // Quiet moves searched before the current one, penalised in the history
+  // table if a later move turns out to cause the cutoff.
+  Move quiets_tried[MoveList::kCapacity];
+  int quiet_count = 0;
 
-  for (Move m : moves) {
+  for (Move m = picker.next(); m != Move::none(); m = picker.next()) {
     pos_.make_move(m);
     if (last_move_was_illegal(pos_)) {
       pos_.unmake_move(m);
@@ -133,15 +132,31 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta) {
 
     if (stop_.load(std::memory_order_relaxed)) return 0;
 
+    const bool quiet = !m.is_capture() && !m.is_promotion();
     if (score > best) {
       best = score;
       if (score > alpha) {
         alpha = score;
         best_move = m;
         update_pv(ply, m);
-        if (alpha >= beta) break;  // beta cutoff: opponent avoids this line
+        if (alpha >= beta) {
+          // Beta cutoff: the opponent avoids this line. Remember quiet
+          // refutations for move ordering elsewhere in the tree. Captures
+          // are already ordered well by MVV-LVA.
+          if (quiet) {
+            if (killers_[ply][0] != m) {
+              killers_[ply][1] = killers_[ply][0];
+              killers_[ply][0] = m;
+            }
+            const int bonus = depth * depth;
+            history_.update(us, m, bonus);
+            for (int i = 0; i < quiet_count; ++i) history_.update(us, quiets_tried[i], -bonus);
+          }
+          break;
+        }
       }
     }
+    if (quiet) quiets_tried[quiet_count++] = m;
   }
 
   // No legal move: checkmate (scored by distance from the root, so the
@@ -186,9 +201,10 @@ Score Search::quiescence(int ply, Score alpha, Score beta) {
 
   MoveList moves;
   generate_pseudo_legal(pos_, moves);
+  MovePicker picker(pos_, moves, Move::none(), nullptr, nullptr);
 
   int legal_moves = 0;
-  for (Move m : moves) {
+  for (Move m = picker.next(); m != Move::none(); m = picker.next()) {
     const bool noisy = m.is_capture() || (m.is_promotion() && m.promotion_type() == QUEEN);
     if (!in_check && !noisy) continue;
 

@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "eval.hpp"
+#include "movepick.hpp"
 #include "position.hpp"
 #include "tt.hpp"
 #include "types.hpp"
@@ -94,7 +95,10 @@ class Search {
 
   // UCI "setoption name Hash" and "ucinewgame".
   void set_hash_size(std::size_t mb) { tt_.resize(mb); }
-  void clear() { tt_.clear(); }
+  void clear() {
+    tt_.clear();
+    history_.clear();
+  }
 
   const TranspositionTable& tt() const { return tt_; }
 
@@ -111,6 +115,10 @@ class Search {
   std::atomic<bool> stop_{false};
   std::uint64_t nodes_ = 0;
   int seldepth_ = 0;
+
+  // Move-ordering state (see movepick.hpp).
+  Move killers_[kMaxPly][2] = {};
+  HistoryTable history_;
 
   // Triangular principal-variation table: pv_[ply] holds the best line found
   // from `ply` onwards, built bottom-up as scores improve.

@@ -4,6 +4,7 @@ add_executable(nega_tests
   test_eval.cpp
   test_main.cpp
   test_movegen.cpp
+  test_movepick.cpp
   test_position.cpp
   test_search.cpp
   test_tt.cpp
