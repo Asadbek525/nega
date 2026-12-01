@@ -79,7 +79,9 @@ can make it faster later without changing the interface.
 Every (piece, square) pair, each of the 16 castling-rights sets, each en passant file and
 the side to move has a fixed pseudo-random 64-bit key; a position's hash is the XOR of the
 keys present. Tests check that the incrementally updated key always equals a full
-recomputation.
+recomputation. The en passant square is only recorded when an enemy pawn can actually
+capture there, so positions that FIDE rules treat as identical also hash identically —
+otherwise repetition detection would miss repeats right after a double pawn push.
 
 ## Build
 

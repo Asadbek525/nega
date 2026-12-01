@@ -81,6 +81,19 @@ class Position {
   // Number of moves that can currently be taken back.
   int ply() const { return int(history_.size()); }
 
+  // --- Draw detection -------------------------------------------------------
+  // True if the current position occurred before. `ply_from_root` is how many
+  // moves the search has played since its root position: a single repetition
+  // inside the search tree is scored as a draw (the side to move could repeat
+  // again), while positions from the game before the root must have occurred
+  // twice already, i.e. this would be a genuine threefold repetition.
+  bool is_repetition(int ply_from_root) const;
+  // 100 plies without a capture or pawn move. Note that checkmate on the
+  // 100th ply takes precedence; the search handles that case.
+  bool is_fifty_move_draw() const { return st_.halfmove_clock >= 100; }
+  // Neither side can possibly deliver mate: K v K, K+minor v K.
+  bool has_insufficient_material() const;
+
  private:
   struct EmptyTag {};
   explicit Position(EmptyTag) { clear(); }

@@ -1,5 +1,6 @@
 #include "position.hpp"
 
+#include <algorithm>
 #include <array>
 #include <sstream>
 
@@ -192,7 +193,9 @@ bool Position::set_fen(std::string_view fen, std::string* error) {
         !p.empty(s) || !p.empty(s + pawn_push(p.side_))) {
       return fail(error, "en passant square '" + ep + "' is inconsistent with the board");
     }
-    p.st_.ep_square = s;
+    // Like make_move, only keep it if a pawn can actually capture there, so
+    // that the same position always has the same hash (see make_move).
+    if (pawn_attacks(~p.side_, s) & p.pieces(p.side_, PAWN)) p.st_.ep_square = s;
   }
 
   // 5-6. Move counters.
@@ -334,8 +337,16 @@ void Position::make_move(Move m) {
       put_piece(promoted, to);
       k ^= zobrist::psq[pc][to] ^ zobrist::psq[promoted][to];
     } else if (m.flag() == Move::DOUBLE_PUSH) {
-      st_.ep_square = from + pawn_push(us);
-      k ^= zobrist::ep_file[file_of(st_.ep_square)];
+      // Record the en passant square only if an enemy pawn can capture on
+      // it. Otherwise "1.e4 e5 2.Nf3 Nf6 3.Ng1 Ng8" would not repeat the
+      // position after 1...e5, because one key would include an e6 en
+      // passant file and the other would not, although FIDE rules treat the
+      // positions as identical.
+      const Square ep = from + pawn_push(us);
+      if (pawn_attacks(us, ep) & pieces(them, PAWN)) {
+        st_.ep_square = ep;
+        k ^= zobrist::ep_file[file_of(ep)];
+      }
     }
   }
 
@@ -372,6 +383,27 @@ void Position::unmake_move(Move m) {
 
   st_ = history_.back();
   history_.pop_back();
+}
+
+bool Position::is_repetition(int ply_from_root) const {
+  // Only positions since the last irreversible move (capture, pawn move) can
+  // repeat, and only with the same side to move, so step back two plies at a
+  // time. history_[size - i] holds the state from i plies ago.
+  const int size = int(history_.size());
+  const int limit = std::min(st_.halfmove_clock, size);
+  int count = 0;
+  for (int i = 4; i <= limit; i += 2) {
+    if (history_[size - i].key != st_.key) continue;
+    if (i < ply_from_root) return true;  // repeated inside the search tree
+    if (++count == 2) return true;       // third occurrence overall
+  }
+  return false;
+}
+
+bool Position::has_insufficient_material() const {
+  if (pieces(PAWN, ROOK) || pieces(QUEEN)) return false;
+  // Only kings and at most one minor piece on the whole board.
+  return popcount(pieces(KNIGHT, BISHOP)) <= 1;
 }
 
 }  // namespace nega

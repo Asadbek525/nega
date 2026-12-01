@@ -72,7 +72,8 @@ TEST_CASE(movegen_make_unmake_restores_position) {
 TEST_CASE(movegen_make_move_updates_state) {
   Position pos;
   pos.make_move(parse_uci_move(pos, "e2e4"));
-  CHECK_EQ(pos.fen(), std::string("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"));
+  // No black pawn can capture on e3, so no en passant square is recorded.
+  CHECK_EQ(pos.fen(), std::string("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"));
   pos.make_move(parse_uci_move(pos, "g8f6"));
   CHECK_EQ(pos.fen(), std::string("rnbqkb1r/pppppppp/5n2/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 2"));
   pos.make_move(parse_uci_move(pos, "e1e2"));  // king move loses both white rights
