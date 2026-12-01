@@ -91,9 +91,13 @@ def report(
         lower, upper = stats.sprt_bounds(alpha, beta)
         llr = stats.sprt_llr(summary.penta, elo0, elo1) if summary.penta.pairs else 0.0
         decision = stats.sprt_decision(llr, alpha, beta)
+        # What H1 means depends on the bounds: [0, 5] asks "is it a gain?",
+        # [-5, 0] asks "is it at least not a loss?" (for refactors and fixes).
         verdict = {
-            "H1": "H1 accepted: the change is an improvement",
-            "H0": "H0 accepted: no improvement of the required size",
+            "H1": f"H1 accepted: closer to {elo1:+g} Elo than to {elo0:+g}"
+            + (" (an improvement)" if elo0 >= 0 else " (no regression)" if elo1 <= 0 else ""),
+            "H0": f"H0 accepted: closer to {elo0:+g} Elo than to {elo1:+g}"
+            + (" (not an improvement)" if elo0 >= 0 else " (a regression)" if elo1 <= 0 else ""),
             None: "inconclusive (no decision yet)",
         }[decision]
         out.append(
