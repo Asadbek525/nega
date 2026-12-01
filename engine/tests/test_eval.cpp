@@ -259,3 +259,19 @@ TEST_CASE(eval_king_attacks_grow_quadratically) {
   CHECK(queen.mg < calm.mg);
   CHECK(queen_rook.mg < queen.mg);
 }
+
+TEST_CASE(eval_bishop_pair) {
+  CHECK(raw_term("4k3/8/8/8/8/8/8/2B1KB2 w - - 0 1", TERM_BISHOP_PAIR, WHITE) == kBishopPair);
+  CHECK(raw_term("4k3/8/8/8/8/8/8/2B1KN2 w - - 0 1", TERM_BISHOP_PAIR, WHITE) == ScorePair{});
+  CHECK(raw_term("2b1kb2/8/8/8/8/8/8/4K3 w - - 0 1", TERM_BISHOP_PAIR, BLACK) == kBishopPair);
+}
+
+TEST_CASE(eval_rook_files) {
+  // d-file open, e-file semi-open for White (only a black pawn), a-file
+  // closed by a white pawn.
+  CHECK(raw_term("4k3/4p3/8/8/8/8/P7/R2RK3 w - - 0 1", TERM_ROOK_FILES, WHITE) == kRookOpenFile);
+  CHECK(raw_term("4k3/4p3/8/8/8/8/8/4RK2 w - - 0 1", TERM_ROOK_FILES, WHITE) == kRookSemiOpenFile);
+  CHECK(raw_term("4k3/8/8/8/8/8/P7/R3K3 w - - 0 1", TERM_ROOK_FILES, WHITE) == ScorePair{});
+  // Black rook on the open c-file.
+  CHECK(raw_term("2r1k3/8/8/8/8/8/8/4K3 w - - 0 1", TERM_ROOK_FILES, BLACK) == kRookOpenFile);
+}

@@ -51,6 +51,8 @@ enum Term : int {
   TERM_PASSED_PAWNS,
   TERM_MOBILITY,
   TERM_KING_SAFETY,
+  TERM_BISHOP_PAIR,
+  TERM_ROOK_FILES,
   TERM_NB
 };
 
@@ -107,6 +109,14 @@ constexpr ScorePair king_danger(int units) {
   const int mg = units * units / 2 < kKingDangerCap ? units * units / 2 : kKingDangerCap;
   return {-mg, -units};
 }
+
+// Two bishops cover both square colours; the pair is worth more than the
+// sum of its parts, especially in open endgames.
+inline constexpr ScorePair kBishopPair{30, 50};
+// A rook on a file with no pawns at all (open) or none of its own pawns
+// (semi-open) can use the whole file.
+inline constexpr ScorePair kRookOpenFile{25, 10};
+inline constexpr ScorePair kRookSemiOpenFile{12, 6};
 
 // Full breakdown of one evaluation.
 struct EvalTrace {

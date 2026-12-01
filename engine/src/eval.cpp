@@ -16,6 +16,8 @@ const TermInfo kTermInfo[TERM_NB] = {
     {"passed_pawns",   "Passed pawns"},
     {"mobility",       "Mobility"},
     {"king_safety",    "King safety"},
+    {"bishop_pair",    "Bishop pair"},
+    {"rook_files",     "Rooks on open files"},
 };
 // clang-format on
 
@@ -128,6 +130,21 @@ void evaluate_king_safety(const Position& pos, Color us, EvalTrace& t) {
   t.raw[TERM_KING_SAFETY][us] += king_danger(units);
 }
 
+void evaluate_pieces(const Position& pos, Color us, EvalTrace& t) {
+  if (popcount(pos.pieces(us, BISHOP)) >= 2) t.raw[TERM_BISHOP_PAIR][us] += kBishopPair;
+
+  const Bitboard our_pawns = pos.pieces(us, PAWN);
+  const Bitboard all_pawns = pos.pieces(PAWN);
+  for (Bitboard b = pos.pieces(us, ROOK); b;) {
+    const Bitboard file = file_bb(file_of(pop_lsb(b)));
+    if (!(file & all_pawns)) {
+      t.raw[TERM_ROOK_FILES][us] += kRookOpenFile;
+    } else if (!(file & our_pawns)) {
+      t.raw[TERM_ROOK_FILES][us] += kRookSemiOpenFile;
+    }
+  }
+}
+
 // Accumulates every term for one colour.
 void evaluate_side(const Position& pos, Color us, EvalTrace& t) {
   for (int pt = PAWN; pt <= KING; ++pt) {
@@ -140,6 +157,7 @@ void evaluate_side(const Position& pos, Color us, EvalTrace& t) {
   evaluate_pawns(pos, us, t);
   evaluate_mobility(pos, us, t);
   evaluate_king_safety(pos, us, t);
+  evaluate_pieces(pos, us, t);
 }
 
 }  // namespace
