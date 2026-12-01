@@ -44,6 +44,12 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.compiler == 'gcc'
         run: ./build/tests/nega_perft_suite --deep
 
+      - name: Mate suite
+        run: ./build/tests/nega_mate_suite
+
+      - name: Self-play (legal moves, no time losses)
+        run: ./build/tests/nega_selfplay --games 6 --tc 1000+10
+
   sanitizers:
     name: ubuntu / clang / ASan+UBSan
     runs-on: ubuntu-latest
@@ -56,8 +62,26 @@ jobs:
       - name: Build
         run: cmake --build build -j 4
 
-      - name: Unit tests + perft under sanitizers
+      - name: Unit tests + perft + mate suite under sanitizers
         run: ctest --test-dir build --output-on-failure
+
+  tsan:
+    name: ubuntu / clang / TSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure
+        run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++ -DNEGA_TSAN=ON
+
+      - name: Build
+        run: cmake --build build -j 4
+
+      - name: Unit tests under ThreadSanitizer
+        run: ctest --test-dir build -R unit --output-on-failure
+
+      - name: Self-play under ThreadSanitizer
+        run: ./build/tests/nega_selfplay --games 2 --tc 2000+20
 
   format:
     name: clang-format

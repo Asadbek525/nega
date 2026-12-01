@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(nega
-  VERSION 0.1.0
+  VERSION 0.2.0
   DESCRIPTION "Nega - a chess engine that explains its evaluation"
   LANGUAGES CXX)
 
@@ -33,6 +33,13 @@ if(NEGA_SANITIZE)
   target_compile_options(nega_warnings INTERFACE
     -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
   target_link_options(nega_warnings INTERFACE -fsanitize=address,undefined)
+endif()
+
+# ThreadSanitizer: the UCI front end runs the search on its own thread.
+option(NEGA_TSAN "Build with ThreadSanitizer" OFF)
+if(NEGA_TSAN)
+  target_compile_options(nega_warnings INTERFACE -fsanitize=thread -fno-omit-frame-pointer)
+  target_link_options(nega_warnings INTERFACE -fsanitize=thread)
 endif()
 
 # ---------------------------------------------------------------------------
