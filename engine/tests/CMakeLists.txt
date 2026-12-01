@@ -22,3 +22,9 @@ add_executable(nega_perft_suite perft_suite.cpp)
 target_link_libraries(nega_perft_suite PRIVATE nega_core)
 
 add_test(NAME perft COMMAND nega_perft_suite)
+
+# Mate-in-N suite: the search must find forced mates at the exact distance.
+add_executable(nega_mate_suite mate_suite.cpp)
+target_link_libraries(nega_mate_suite PRIVATE nega_core)
+
+add_test(NAME mate COMMAND nega_mate_suite)
