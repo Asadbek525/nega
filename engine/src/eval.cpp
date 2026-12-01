@@ -10,7 +10,7 @@ namespace nega {
 const TermInfo kTermInfo[TERM_NB] = {
     {"material", "Material"},           {"placement", "Piece placement"},
     {"doubled_pawns", "Doubled pawns"}, {"isolated_pawns", "Isolated pawns"},
-    {"passed_pawns", "Passed pawns"},
+    {"passed_pawns", "Passed pawns"},   {"mobility", "Mobility"},
 };
 
 int game_phase(const Position& pos) {
@@ -70,6 +70,24 @@ void evaluate_pawns(const Position& pos, Color us, EvalTrace& t) {
   }
 }
 
+Bitboard pawn_attacks_bb(Bitboard pawns, Color c) {
+  const Bitboard pushed = pawn_push_bb(pawns, c);
+  return shift_east(pushed) | shift_west(pushed);
+}
+
+void evaluate_mobility(const Position& pos, Color us, EvalTrace& t) {
+  const Bitboard occupied = pos.pieces();
+  const Bitboard safe = ~pos.pieces(us) & ~pawn_attacks_bb(pos.pieces(~us, PAWN), ~us);
+
+  for (int pt = KNIGHT; pt <= QUEEN; ++pt) {
+    for (Bitboard b = pos.pieces(us, PieceType(pt)); b;) {
+      const Square s = pop_lsb(b);
+      const int squares = popcount(attacks_bb(PieceType(pt), s, occupied) & safe);
+      t.raw[TERM_MOBILITY][us] += kMobilityPerSquare[pt] * (squares - kMobilityBaseline[pt]);
+    }
+  }
+}
+
 // Accumulates every term for one colour.
 void evaluate_side(const Position& pos, Color us, EvalTrace& t) {
   for (int pt = PAWN; pt <= KING; ++pt) {
@@ -80,6 +98,7 @@ void evaluate_side(const Position& pos, Color us, EvalTrace& t) {
     }
   }
   evaluate_pawns(pos, us, t);
+  evaluate_mobility(pos, us, t);
 }
 
 }  // namespace

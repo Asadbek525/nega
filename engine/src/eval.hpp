@@ -49,6 +49,7 @@ enum Term : int {
   TERM_DOUBLED_PAWNS,
   TERM_ISOLATED_PAWNS,
   TERM_PASSED_PAWNS,
+  TERM_MOBILITY,
   TERM_NB
 };
 
@@ -76,6 +77,15 @@ inline constexpr ScorePair kIsolatedPawn{-12, -15};
 inline constexpr ScorePair kPassedPawn[8] = {
     {0, 0}, {0, 5}, {5, 10}, {10, 20}, {20, 35}, {35, 60}, {60, 100}, {0, 0},
 };
+
+// Mobility: per safe square a knight, bishop, rook or queen can move to
+// (not occupied by a friendly piece, not attacked by an enemy pawn),
+// counted relative to a typical number so an average piece scores ~0 and
+// mobility does not simply inflate material.
+inline constexpr ScorePair kMobilityPerSquare[PIECE_TYPE_NB] = {
+    {0, 0}, {4, 4}, {5, 5}, {2, 4}, {1, 2}, {0, 0},
+};
+inline constexpr int kMobilityBaseline[PIECE_TYPE_NB] = {0, 4, 7, 7, 14, 0};
 
 // Full breakdown of one evaluation.
 struct EvalTrace {

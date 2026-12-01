@@ -214,3 +214,19 @@ TEST_CASE(eval_passed_pawns) {
   // The bonus grows as the pawn advances.
   for (int r = 1; r < 6; ++r) CHECK(kPassedPawn[r + 1].eg > kPassedPawn[r].eg);
 }
+
+TEST_CASE(eval_mobility) {
+  // Knight on e4: 8 squares (4 above baseline). Knight on a1: 2 (2 below).
+  CHECK(raw_term("4k3/8/8/8/4N3/8/8/K7 w - - 0 1", TERM_MOBILITY, WHITE) ==
+        kMobilityPerSquare[KNIGHT] * (8 - kMobilityBaseline[KNIGHT]));
+  CHECK(raw_term("4k3/8/8/8/8/8/8/N6K w - - 0 1", TERM_MOBILITY, WHITE) ==
+        kMobilityPerSquare[KNIGHT] * (2 - kMobilityBaseline[KNIGHT]));
+  // Squares attacked by enemy pawns do not count: black pawns on c7 and e7
+  // cover d6 and f6, two of the e4 knight's eight squares.
+  CHECK(raw_term("4k3/2p1p3/8/8/4N3/8/8/K7 w - - 0 1", TERM_MOBILITY, WHITE) ==
+        kMobilityPerSquare[KNIGHT] * (6 - kMobilityBaseline[KNIGHT]));
+  // A bishop hemmed in by its own pawns has poor mobility.
+  EvalTrace t;
+  evaluate(Position{}, t);
+  CHECK(t.raw[TERM_MOBILITY][WHITE].mg < 0);
+}
