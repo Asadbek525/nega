@@ -49,6 +49,7 @@ endif()
 add_library(nega_core STATIC
   src/bitboard.cpp
   src/eval.cpp
+  src/explain.cpp
   src/movegen.cpp
   src/movepick.cpp
   src/perft.cpp

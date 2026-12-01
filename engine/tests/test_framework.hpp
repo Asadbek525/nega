@@ -61,8 +61,9 @@ inline void report_failure(const char* file, int line, const std::string& msg) {
 
 #define CHECK_EQ(actual, expected)                                                               \
   do {                                                                                           \
-    const auto& nega_actual_ = (actual);                                                         \
-    const auto& nega_expected_ = (expected);                                                     \
+    /* Copies, not references: `actual` may refer into a temporary. */                           \
+    const auto nega_actual_ = (actual);                                                          \
+    const auto nega_expected_ = (expected);                                                      \
     if (!(nega_actual_ == nega_expected_)) {                                                     \
       std::cerr << "  actual:   " << nega_actual_ << "\n  expected: " << nega_expected_ << '\n'; \
       ::nega::test::report_failure(__FILE__, __LINE__, #actual " == " #expected);                \

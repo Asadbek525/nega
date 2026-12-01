@@ -5,6 +5,7 @@
 #include <chrono>
 #include <vector>
 
+#include "explain.hpp"
 #include "movegen.hpp"
 #include "perft.hpp"
 #include "version.hpp"
@@ -79,6 +80,12 @@ bool UciEngine::handle(const std::string& line) {
     // Non-standard debugging commands, as in many engines.
     std::istringstream board(pos_.pretty());
     for (std::string l; std::getline(board, l);) send(l);
+  } else if (cmd == "explain") {
+    // Non-standard: the evaluation breakdown of the current position, as a
+    // table followed by one "json {...}" line for the web UI.
+    std::istringstream table(explain_text(pos_));
+    for (std::string l; std::getline(table, l);) send(l);
+    send("json " + explain_json(pos_));
   } else if (cmd == "perft") {
     stop_search();
     cmd_perft(args);
