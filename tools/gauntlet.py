@@ -44,6 +44,21 @@ def results_by_level(games: list[Game], nega: str, levels: list[int]) -> list[st
     return results
 
 
+def abnormal_endings(games: list[Game], nega: str) -> dict[str, int]:
+    """Counts games that did not end normally (time forfeit, crash, ...),
+    keyed by "<termination> by <loser>", so a Nega bug is told apart from an
+    opponent's problem."""
+    counts: dict[str, int] = {}
+    for g in games:
+        if g.termination in ("normal", "") or nega not in (g.white, g.black):
+            continue
+        points = g.points_for(nega)
+        loser = "unknown" if points is None else nega if points == 0.0 else "stockfish"
+        key = f"{g.termination} by {loser}"
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
 def report(results: list[stats.AnchorResult], confidence: float) -> tuple[str, dict]:
     lines = [f"  {'opponent':<10} {'games':>6} {'+':>5} {'=':>5} {'-':>5} {'score':>7} {'perf':>7}"]
     rows = []
@@ -85,6 +100,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int)
     parser.add_argument("--confidence", type=float, default=0.95)
     parser.add_argument("--stockfish", default=shutil.which("stockfish"))
+    parser.add_argument("--sf-move-overhead", type=int, default=100, help="ms, Stockfish only")
     parser.add_argument("--fastchess")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--analyze", type=Path, metavar="PGN", help="only analyse an existing PGN")
@@ -110,6 +126,10 @@ def main() -> None:
         command += [
             "-engine", f"cmd={args.stockfish}", f"name={level_name(level)}",
             "option.UCI_LimitStrength=true", f"option.UCI_Elo={level}", "option.Threads=1",
+            # Stockfish's default 10 ms overhead is not enough with many games
+            # in parallel: it lost a few games on time by 1-40 ms. Free wins
+            # for Nega would inflate its rating.
+            f"option.Move Overhead={args.sf_move_overhead}",
         ]  # fmt: skip
     command += [
         "-each", "proto=uci", f"tc={args.tc}", f"option.Hash={args.hash}",
@@ -126,16 +146,14 @@ def main() -> None:
     if not pgn.exists():
         sys.exit(f"error: fastchess exited with code {code} and wrote no games; see {run_dir}")
     games = read_games(pgn)
-    bad = sum(1 for g in games if nega_name in (g.white, g.black)
-              and g.termination not in ("normal", "")
-              and "adjudication" not in g.termination)  # fmt: skip
+    abnormal = abnormal_endings(games, nega_name)
     text, data = report(results_by_level(games, nega_name, args.levels), args.confidence)
     print()
     print(text)
-    if bad:
-        print(f"  WARNING: {bad} games ended abnormally (see {pgn})")
+    if abnormal:
+        print(f"  WARNING: abnormal game endings, by the engine that lost: {abnormal} (see {pgn})")
     data.update(engine={"ref": nega.ref, "sha": nega.sha}, tc=args.tc, seed=seed,
-                book=args.book.name, abnormal_endings=bad)  # fmt: skip
+                book=args.book.name, abnormal_endings=abnormal)  # fmt: skip
     (run_dir / "report.txt").write_text(text + "\n")
     (run_dir / "report.json").write_text(json.dumps(data, indent=2) + "\n")
 
