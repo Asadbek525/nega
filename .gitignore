@@ -28,3 +28,6 @@ venv/
 
 # fastchess autosave (written to the working directory during matches)
 config.json
+
+# Engine match runs (tools/match.py, tools/gauntlet.py)
+matches/
