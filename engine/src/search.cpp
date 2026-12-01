@@ -17,11 +17,16 @@ std::int64_t elapsed_ms(Clock::time_point start) {
 
 }  // namespace
 
-SearchResult Search::run(const Position& pos, const SearchLimits& limits, const Reporter& report) {
-  const auto start = Clock::now();
+SearchResult Search::run(const Position& pos, const SearchLimits& limits, const Reporter& report,
+                         const std::atomic<bool>* stop_signal) {
+  start_ = Clock::now();
   pos_ = pos;
   limits_ = limits;
-  stop_.store(false, std::memory_order_relaxed);
+  stop_signal_ = stop_signal;
+  stop_ = false;
+  budget_ = limits.infinite
+                ? TimeBudget{}
+                : compute_time_budget(limits.clock, pos.side_to_move(), limits.move_overhead_ms);
   nodes_ = 0;
   tt_.new_search();
   history_.age();
@@ -44,7 +49,7 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
 
     // An interrupted iteration's result is unreliable: its remaining moves
     // were never searched. Keep the last completed iteration instead.
-    if (stop_.load(std::memory_order_relaxed)) break;
+    if (stop_) break;
 
     result.best = pv_[0][0];
     result.score = score;
@@ -52,12 +57,17 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
     result.pv.assign(pv_[0], pv_[0] + pv_length_[0]);
 
     if (report) {
-      report({depth, seldepth_, score, nodes_, elapsed_ms(start), result.pv, tt_.hashfull()});
+      report({depth, seldepth_, score, nodes_, elapsed_ms(start_), result.pv, tt_.hashfull()});
     }
+
+    if (limits_.infinite) continue;
 
     // A mate within the searched depth is proven: deeper search cannot find
     // anything better (a shorter mate would already have been found).
     if (is_mate_score(score) && kMateScore - std::abs(score) <= depth) break;
+
+    // Soft time limit: the next iteration would most likely not finish.
+    if (budget_.limited() && elapsed_ms(start_) >= budget_.soft_ms / 2) break;
   }
 
   result.nodes = nodes_;
@@ -68,7 +78,7 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta) {
   pv_length_[ply] = 0;
 
   if ((nodes_ & 2047) == 0) check_limits();
-  if (stop_.load(std::memory_order_relaxed)) return 0;
+  if (stop_) return 0;
 
   ++nodes_;
   if (ply > seldepth_) seldepth_ = ply;
@@ -130,7 +140,7 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta) {
     const Score score = -negamax(depth - 1, ply + 1, -beta, -alpha);
     pos_.unmake_move(m);
 
-    if (stop_.load(std::memory_order_relaxed)) return 0;
+    if (stop_) return 0;
 
     const bool quiet = !m.is_capture() && !m.is_promotion();
     if (score > best) {
@@ -180,7 +190,7 @@ Score Search::quiescence(int ply, Score alpha, Score beta) {
   pv_length_[ply] = 0;
 
   if ((nodes_ & 2047) == 0) check_limits();
-  if (stop_.load(std::memory_order_relaxed)) return 0;
+  if (stop_) return 0;
 
   ++nodes_;
   if (ply > seldepth_) seldepth_ = ply;
@@ -217,7 +227,7 @@ Score Search::quiescence(int ply, Score alpha, Score beta) {
     const Score score = -quiescence(ply + 1, -beta, -alpha);
     pos_.unmake_move(m);
 
-    if (stop_.load(std::memory_order_relaxed)) return 0;
+    if (stop_) return 0;
 
     if (score > best) {
       best = score;
@@ -240,7 +250,11 @@ bool Search::has_legal_move() {
 }
 
 void Search::check_limits() {
-  if (limits_.nodes && nodes_ >= limits_.nodes) stop();
+  if ((stop_signal_ && stop_signal_->load(std::memory_order_relaxed)) ||
+      (limits_.nodes && nodes_ >= limits_.nodes) ||
+      (budget_.limited() && elapsed_ms(start_) >= budget_.hard_ms)) {
+    stop_ = true;
+  }
 }
 
 void Search::update_pv(int ply, Move m) {

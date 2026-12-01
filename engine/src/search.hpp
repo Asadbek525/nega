@@ -14,6 +14,7 @@
 // The last completed iteration provides the move to play.
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
@@ -22,6 +23,7 @@
 #include "eval.hpp"
 #include "movepick.hpp"
 #include "position.hpp"
+#include "timeman.hpp"
 #include "tt.hpp"
 #include "types.hpp"
 
@@ -61,6 +63,11 @@ inline Score score_from_tt(Score s, int ply) {
 struct SearchLimits {
   int depth = kMaxPly - 1;  // maximum iteration depth
   std::uint64_t nodes = 0;  // 0 = no node limit
+  ClockState clock;         // wtime/btime/winc/binc/movestogo/movetime
+  std::int64_t move_overhead_ms = 30;
+  // Search until stopped externally ("go infinite"): no time limit, and do
+  // not stop early on a proven mate.
+  bool infinite = false;
 };
 
 // Sent after every completed iteration (becomes a UCI "info" line).
@@ -86,12 +93,12 @@ class Search {
  public:
   using Reporter = std::function<void(const SearchReport&)>;
 
-  // Searches `pos` (copied) until a limit is reached or stop() is called.
-  SearchResult run(const Position& pos, const SearchLimits& limits, const Reporter& report = {});
-
-  // Asks a running search to finish as soon as possible. Safe to call from
-  // another thread.
-  void stop() { stop_.store(true, std::memory_order_relaxed); }
+  // Searches `pos` (copied) until a limit is reached or `stop_signal`
+  // becomes true. The signal is owned by the caller (the UCI thread sets it
+  // on "stop"), so a stop that arrives before the search has even started
+  // is never lost.
+  SearchResult run(const Position& pos, const SearchLimits& limits, const Reporter& report = {},
+                   const std::atomic<bool>* stop_signal = nullptr);
 
   // UCI "setoption name Hash" and "ucinewgame".
   void set_hash_size(std::size_t mb) { tt_.resize(mb); }
@@ -112,7 +119,10 @@ class Search {
   TranspositionTable tt_;
   Position pos_;
   SearchLimits limits_;
-  std::atomic<bool> stop_{false};
+  const std::atomic<bool>* stop_signal_ = nullptr;
+  bool stop_ = false;
+  TimeBudget budget_;
+  std::chrono::steady_clock::time_point start_;
   std::uint64_t nodes_ = 0;
   int seldepth_ = 0;
 

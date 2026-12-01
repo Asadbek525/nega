@@ -7,6 +7,7 @@ add_executable(nega_tests
   test_movepick.cpp
   test_position.cpp
   test_search.cpp
+  test_timeman.cpp
   test_tt.cpp
   test_types.cpp
   test_version.cpp
