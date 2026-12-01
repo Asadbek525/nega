@@ -8,9 +8,9 @@ A chess engine written from scratch in C++20 that doesn't just give you a number
 every evaluation down into named components (material, piece placement, mobility, king
 safety, pawn structure, …) so you can see *why* a position is better.
 
-> 🚧 Work in progress. Milestones 1–2 (perft-verified move generation, alpha-beta search,
-> UCI) are complete. The evaluation is still a material-only placeholder; the
-> explainable evaluation arrives in milestone 3.
+> 🚧 Work in progress. Milestones 1–3 (perft-verified move generation, alpha-beta search,
+> UCI, explainable evaluation) are complete; the web app with the "Why?" panel comes
+> after the testing infrastructure.
 
 ## Features (so far)
 
@@ -24,6 +24,9 @@ safety, pawn structure, …) so you can see *why* a position is better.
 - Time management for all common UCI time controls
 - UCI protocol: works with chess GUIs (Cute Chess, Arena, …) and match runners
 - Draw detection: threefold repetition, fifty-move rule, insufficient material
+- Tapered hand-crafted evaluation: material, piece-square tables, pawn structure,
+  mobility, king safety, bishop pair, rooks on open files
+- **`explain` mode:** the evaluation broken down into named terms, as a table or JSON
 - No third-party dependencies
 
 ## Board representation
@@ -91,8 +94,8 @@ otherwise repetition detection would miss repeats right after a double pawn push
 
 ## Search
 
-The search finds the best move by looking ahead; the evaluation (currently material only)
-scores the positions it reaches.
+The search finds the best move by looking ahead; the [evaluation](#evaluation) scores the
+positions it reaches.
 
 | Technique | What it does |
 |---|---|
@@ -110,6 +113,86 @@ nodes to finish depth 1 in the "Kiwipete" test position; with it, 2,324.
 Pruning techniques such as null-move pruning, late-move reductions and PVS are deliberately
 left out for now: milestone 4 adds an SPRT testing framework, and each technique will be
 added and measured (Elo gain with error bars) one at a time.
+
+## Evaluation
+
+The evaluation is hand-crafted and *tapered*: every term has a middlegame and an endgame
+value, blended by the game phase (24 with all pieces on the board, 0 with only kings and
+pawns; knights and bishops count 1, rooks 2, queens 4):
+
+```
+tapered = (mg × phase + eg × (24 − phase)) / 24
+```
+
+| Term | What it measures |
+|---|---|
+| Material | piece values (PeSTO) |
+| Piece placement | piece-square tables (PeSTO): e.g. knights belong in the centre, kings hide in the middlegame and centralise in the endgame |
+| Doubled / isolated pawns | penalties per extra pawn on a file, and per pawn with no friendly pawn on a neighbouring file |
+| Passed pawns | bonus by rank for pawns no enemy pawn can stop, mostly in the endgame |
+| Mobility | safe squares (not own-occupied, not attacked by enemy pawns) per knight, bishop, rook and queen, relative to a typical count |
+| King safety | pawn shield in front of a castled king, and enemy attacks on the squares around it; the danger grows quadratically with the number of attacks |
+| Bishop pair | bonus for keeping both bishops |
+| Rooks on open files | bonus for rooks on files without pawns (or without own pawns) |
+
+Material values and piece-square tables are
+[PeSTO's](https://www.chessprogramming.org/PeSTO%27s_Evaluation_Function) (by Ronald
+Friederich), checked value by value against the Chess Programming Wiki. The other weights
+are hand-picked starting values, to be tuned in milestone 7.
+
+## Explain mode
+
+Most engines return a single number. Nega can also say **why**:
+
+```text
+$ ./build/nega explain "2r3k1/5pp1/7p/3P4/8/6P1/5PKP/3R4 w - - 0 35"
+Position: 2r3k1/5pp1/7p/3P4/8/6P1/5PKP/3R4 w - - 0 35
+Phase:    4/24 (16% middlegame, 84% endgame)
+
+Term                     White mg/eg     Black mg/eg    White    Black      Net
+-------------------------------------------------------------------------------
+Material                     805/888         723/794      874      782      +92
+Piece placement                82/-9          75/-27        6      -10      +16
+Doubled pawns                    0/0             0/0        0        0       +0
+Isolated pawns               -12/-15             0/0      -14        0      -14
+Passed pawns                   20/35             0/0       32        0      +32
+Mobility                        6/12            8/16       11       14       -3
+King safety                    -16/0            30/0       -2        5       -7
+Bishop pair                      0/0             0/0        0        0       +0
+Rooks on open files              0/0           25/10        0       12      -12
+-------------------------------------------------------------------------------
+Total (White's point of view)                                              +104
+Total (side to move: White)                                                +104
+```
+
+White is a pawn up, and that pawn is a passed d-pawn (+32), but it is also isolated
+(−14). Black's rook holds the open c-file (−12 for White) and Black's king is better
+sheltered (−7 for White).
+
+**How it works.** The evaluation never computes "a score" directly. Every term is
+accumulated separately for each colour as a (middlegame, endgame) pair, each pair is
+tapered on its own, and the final score is defined as the sum of those tapered terms. So
+the breakdown is not a reconstruction: it is the same code and the same numbers the search
+uses, and the terms add up to the total *exactly*. (Summing first and tapering once would
+round differently, and the parts would be off by a centipawn or two.) Tests check the exact
+sum and colour symmetry (a mirrored position must evaluate identically) on ~800 positions.
+
+**Formats.** In UCI mode the non-standard command `explain` prints the table for the
+current position, followed by a single line `json {...}` for the web UI;
+`nega explain [fen] --json` prints only the JSON:
+
+```json
+{"fen": "...", "side_to_move": "white", "phase": 4, "max_phase": 24,
+ "score": 104, "score_white": 104,
+ "terms": [{"id": "material", "label": "Material",
+            "white": {"mg": 805, "eg": 888, "value": 874},
+            "black": {"mg": 723, "eg": 794, "value": 782},
+            "net": 92}, ...]}
+```
+
+`value` is a colour's tapered contribution from its own point of view, `net` is White's
+value minus Black's, and the nets sum to `score_white`. `score` is from the side to move's
+point of view, like UCI scores.
 
 ## Build
 
@@ -141,7 +224,8 @@ bestmove a1a8
 Supported: `uci`, `isready`, `ucinewgame`, `setoption`, `position startpos|fen … [moves …]`,
 `go` (`wtime btime winc binc movestogo movetime depth nodes infinite`), `stop`, `quit`.
 Options: `Hash` (MB, default 16), `Clear Hash`, `Move Overhead` (ms reserved for GUI/network
-lag, default 30). Non-standard debugging commands: `d` (print the board) and `perft <depth>`.
+lag, default 30). Non-standard commands: `explain` (see [Explain mode](#explain-mode)),
+`d` (print the board) and `perft <depth>`.
 
 The move generator is also exposed directly on the command line:
 
@@ -149,6 +233,7 @@ The move generator is also exposed directly on the command line:
 ./build/nega perft 5                       # start position
 ./build/nega divide 3 "<fen>"              # per-move node counts
 ./build/nega divide 2 "<fen>" moves e1g1   # after playing moves from the FEN
+./build/nega explain "<fen>" [--json]      # evaluation breakdown
 ```
 
 `divide` prints the node count under each root move. When a total disagrees with a
@@ -178,15 +263,19 @@ The **self-play harness** plays two engine instances against each other through 
 real clock, acting as arbiter: every move must be legal and nobody may lose on time. Games
 end by checkmate, stalemate, repetition, the fifty-move rule or insufficient material.
 A 100-game run at 1 s + 10 ms per game finished with **0 illegal moves and 0 time
-losses** (24 decisive games, 76 draws — expected while the evaluation counts only
-material).
+losses** (24 decisive games, 76 draws; measured with the milestone 2 material-only
+evaluation).
 
 The engine has also been run as a separate process under
-[fastchess](https://github.com/Disservin/fastchess): 200 games of Nega vs. Nega at
+[fastchess](https://github.com/Disservin/fastchess) (milestone 2 build): 200 games of Nega vs. Nega at
 2 s + 0.02 s from 20 opening positions ended with **0 time forfeits, 0 illegal moves and
 0 engine warnings** (57 mates, 143 draws). The same match reported "Elo +19 ± 21" between
 two *identical* engines, which shows how noisy small matches are — the reason milestone 4
 uses SPRT instead of eyeballing results.
+
+**Effect of the evaluation (milestone 3).** Version 0.3.0 (full evaluation) against 0.2.0
+(material only), 100 games at 2 s + 0.02 s under fastchess: **+88 =12 −0, about
++478 ± 99 Elo**, with every game ending normally (no time forfeits or illegal moves).
 
 CI (GitHub Actions) builds with GCC and Clang on Linux and Apple Clang on macOS with
 `-Werror`; runs the unit tests, perft suite, mate suite and a short self-play match; runs
@@ -197,7 +286,7 @@ ThreadSanitizer (the search runs on its own thread); and checks `clang-format`.
 
 1. Board representation + legal move generation (perft-verified) — **done**
 2. Search + UCI protocol — **done**
-3. Evaluation + `explain` mode
+3. Evaluation + `explain` mode — **done**
 4. Testing infrastructure (SPRT, Elo estimation)
 5. Web app (WebAssembly) with a "Why?" panel
 6. Lichess BOT account

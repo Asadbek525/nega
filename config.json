@@ -32,7 +32,7 @@
         "additional_lines_rgx": [],
         "event_name": "Fastchess Tournament",
         "site": "?",
-        "file": "/private/tmp/claude-501/-Users-devasadbek--claude-spares-spare-e1qZuq/d4fc86b8-ce87-40fd-a958-f4e61f0e4e1a/scratchpad/fc/selfplay.pgn",
+        "file": "/private/tmp/claude-501/-Users-devasadbek--claude-spares-spare-e1qZuq/d4fc86b8-ce87-40fd-a958-f4e61f0e4e1a/scratchpad/fc/match03.pgn",
         "notation": 0,
         "append_file": true,
         "track_nodes": false,
@@ -60,7 +60,7 @@
     },
     "config_name": "config.json",
     "output": 0,
-    "seed": 4268810985590529117,
+    "seed": 16692657181455020660,
     "variant": 0,
     "type": 0,
     "gauntlet_seeds": 1,
@@ -69,7 +69,7 @@
     "wait": 0,
     "autosaveinterval": 20,
     "games": 2,
-    "rounds": 100,
+    "rounds": 50,
     "concurrency": 4,
     "force_concurrency": false,
     "recover": false,
@@ -80,7 +80,7 @@
     "check_mate_pvs": false,
     "show_latency": false,
     "log": {
-        "file": "/private/tmp/claude-501/-Users-devasadbek--claude-spares-spare-e1qZuq/d4fc86b8-ce87-40fd-a958-f4e61f0e4e1a/scratchpad/fc/fastchess.log",
+        "file": "/private/tmp/claude-501/-Users-devasadbek--claude-spares-spare-e1qZuq/d4fc86b8-ce87-40fd-a958-f4e61f0e4e1a/scratchpad/fc/match03.log",
         "level": 3,
         "append_file": true,
         "compress": false,
@@ -89,9 +89,9 @@
     },
     "engines": [
         {
-            "name": "Nega-A",
+            "name": "Nega-0.3.0",
             "dir": "",
-            "cmd": "/private/tmp/claude-501/-Users-devasadbek--claude-spares-spare-e1qZuq/d4fc86b8-ce87-40fd-a958-f4e61f0e4e1a/scratchpad/fc/nega",
+            "cmd": "/private/tmp/claude-501/-Users-devasadbek--claude-spares-spare-e1qZuq/d4fc86b8-ce87-40fd-a958-f4e61f0e4e1a/scratchpad/fc/nega-0.3.0",
             "args": "",
             "restart": false,
             "options": [],
@@ -109,9 +109,9 @@
             "variant": 0
         },
         {
-            "name": "Nega-B",
+            "name": "Nega-0.2.0",
             "dir": "",
-            "cmd": "/private/tmp/claude-501/-Users-devasadbek--claude-spares-spare-e1qZuq/d4fc86b8-ce87-40fd-a958-f4e61f0e4e1a/scratchpad/fc/nega",
+            "cmd": "/private/tmp/claude-501/-Users-devasadbek--claude-spares-spare-e1qZuq/d4fc86b8-ce87-40fd-a958-f4e61f0e4e1a/scratchpad/fc/nega-0.2.0",
             "args": "",
             "restart": false,
             "options": [],
@@ -130,16 +130,16 @@
         }
     ],
     "stats": {
-        "Nega-A vs Nega-B": {
-            "wins": 34,
-            "losses": 23,
-            "draws": 143,
-            "penta_WW": 3,
-            "penta_WD": 14,
-            "penta_WL": 14,
-            "penta_DD": 62,
-            "penta_LD": 5,
-            "penta_LL": 2
+        "Nega-0.3.0 vs Nega-0.2.0": {
+            "wins": 88,
+            "losses": 0,
+            "draws": 12,
+            "penta_WW": 38,
+            "penta_WD": 12,
+            "penta_WL": 0,
+            "penta_DD": 0,
+            "penta_LD": 0,
+            "penta_LL": 0
         }
     }
 }

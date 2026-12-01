@@ -6,7 +6,7 @@ std::string_view engine_name() {
   return "Nega";
 }
 std::string_view engine_version() {
-  return "0.2.0";
+  return "0.3.0";
 }
 
 }  // namespace nega
