@@ -9,7 +9,7 @@ every evaluation down into named components (material, piece placement, mobility
 safety, pawn structure, …) so you can see *why* a position is better.
 
 > 🚧 Work in progress. Milestones 1–2 (perft-verified move generation, alpha-beta search,
-> UCI) are implemented. The evaluation is still a material-only placeholder; the
+> UCI) are complete. The evaluation is still a material-only placeholder; the
 > explainable evaluation arrives in milestone 3.
 
 ## Features (so far)
@@ -181,6 +181,13 @@ A 100-game run at 1 s + 10 ms per game finished with **0 illegal moves and 0 tim
 losses** (24 decisive games, 76 draws — expected while the evaluation counts only
 material).
 
+The engine has also been run as a separate process under
+[fastchess](https://github.com/Disservin/fastchess): 200 games of Nega vs. Nega at
+2 s + 0.02 s from 20 opening positions ended with **0 time forfeits, 0 illegal moves and
+0 engine warnings** (57 mates, 143 draws). The same match reported "Elo +19 ± 21" between
+two *identical* engines, which shows how noisy small matches are — the reason milestone 4
+uses SPRT instead of eyeballing results.
+
 CI (GitHub Actions) builds with GCC and Clang on Linux and Apple Clang on macOS with
 `-Werror`; runs the unit tests, perft suite, mate suite and a short self-play match; runs
 the tests again under AddressSanitizer + UndefinedBehaviorSanitizer and under
@@ -189,7 +196,7 @@ ThreadSanitizer (the search runs on its own thread); and checks `clang-format`.
 ## Roadmap
 
 1. Board representation + legal move generation (perft-verified) — **done**
-2. Search + UCI protocol — implemented (final check under fastchess pending)
+2. Search + UCI protocol — **done**
 3. Evaluation + `explain` mode
 4. Testing infrastructure (SPRT, Elo estimation)
 5. Web app (WebAssembly) with a "Why?" panel
