@@ -342,9 +342,14 @@ for the gauntlet and the book generator. Every run writes its PGN, logs and a
 |---|---|---|---|---|
 | v0.3.0 vs v0.2.0 (evaluation added), 8 s + 0.08 s | 208 | +180 =28 −0 | **+457 ± 70** | [0, 10]: **H1 accepted** after 7 minutes |
 | HEAD vs HEAD (null test), 4 s + 0.04 s | 3367 | +1014 =1342 −1011 | **+0.4 ± 7.7** | [0, 10]: **H0 accepted** |
+| Quiescence draw fix vs previous commit, 4 s + 0.04 s | 340 | +115 =126 −99 | +16.4 ± 25.3 | [−20, 0] (non-regression): **H1 accepted** |
 
 The null test is the sanity check of the whole pipeline: two identical engines must come
-out equal, and an SPRT must reject the "improvement". Both did. In every match the LLR,
+out equal, and an SPRT must reject the "improvement". Both did. The last row is the first
+real use: fastchess had warned that Nega's PV sometimes continued past a threefold
+repetition, because quiescence search (which searches quiet check evasions) did not detect
+draws. The fix was tested for *non-regression* — bounds [−20, 0] ask "is it at least not a
+loss?" — and the warnings dropped from 3 to 0 in that match. In every match the LLR,
 Elo and error bars from `nega_stats.py` matched fastchess's own figures.
 
 **Rating estimate (v0.3.0).** 100 games against each of three strength-limited Stockfish 19
