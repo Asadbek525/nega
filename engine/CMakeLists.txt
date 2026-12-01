@@ -45,6 +45,7 @@ add_library(nega_core STATIC
   src/movegen.cpp
   src/perft.cpp
   src/position.cpp
+  src/search.cpp
   src/types.cpp
   src/zobrist.cpp
   src/version.cpp

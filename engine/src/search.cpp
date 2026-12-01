@@ -1,0 +1,138 @@
+#include "search.hpp"
+
+#include <chrono>
+
+#include "movegen.hpp"
+
+namespace nega {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+std::int64_t elapsed_ms(Clock::time_point start) {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+}
+
+}  // namespace
+
+SearchResult Search::run(const Position& pos, const SearchLimits& limits, const Reporter& report) {
+  const auto start = Clock::now();
+  pos_ = pos;
+  limits_ = limits;
+  stop_.store(false, std::memory_order_relaxed);
+  nodes_ = 0;
+
+  SearchResult result;
+
+  // Always have a move to play, even if the very first iteration is
+  // interrupted: any legal move beats an illegal "0000".
+  {
+    MoveList legal;
+    generate_legal(pos_, legal);
+    if (legal.size() == 0) return result;  // checkmate or stalemate at the root
+    result.best = *legal.begin();
+  }
+
+  for (int depth = 1; depth <= limits_.depth; ++depth) {
+    seldepth_ = 0;
+    const Score score = negamax(depth, 0, -kInfinite, kInfinite);
+
+    // An interrupted iteration's result is unreliable: its remaining moves
+    // were never searched. Keep the last completed iteration instead.
+    if (stop_.load(std::memory_order_relaxed)) break;
+
+    result.best = pv_[0][0];
+    result.score = score;
+    result.depth = depth;
+    result.pv.assign(pv_[0], pv_[0] + pv_length_[0]);
+
+    if (report) {
+      report({depth, seldepth_, score, nodes_, elapsed_ms(start), result.pv});
+    }
+
+    // A mate within the searched depth is proven: deeper search cannot find
+    // anything better (a shorter mate would already have been found).
+    if (is_mate_score(score) && kMateScore - std::abs(score) <= depth) break;
+  }
+
+  result.nodes = nodes_;
+  return result;
+}
+
+Score Search::negamax(int depth, int ply, Score alpha, Score beta) {
+  pv_length_[ply] = 0;
+
+  if ((nodes_ & 2047) == 0) check_limits();
+  if (stop_.load(std::memory_order_relaxed)) return 0;
+
+  ++nodes_;
+  if (ply > seldepth_) seldepth_ = ply;
+
+  // Draws by repetition or insufficient material (never at the root: there
+  // we must still pick a move).
+  if (ply > 0 && (pos_.is_repetition(ply) || pos_.has_insufficient_material())) {
+    return kDrawScore;
+  }
+
+  const bool in_check = pos_.in_check();
+
+  // Fifty-move rule, unless the side to move has just been checkmated.
+  if (ply > 0 && pos_.is_fifty_move_draw() && (!in_check || has_legal_move())) {
+    return kDrawScore;
+  }
+
+  if (depth <= 0 || ply >= kMaxPly - 1) return evaluate(pos_);
+
+  MoveList moves;
+  generate_pseudo_legal(pos_, moves);
+
+  Score best = -kInfinite;
+  int legal_moves = 0;
+
+  for (Move m : moves) {
+    pos_.make_move(m);
+    if (last_move_was_illegal(pos_)) {
+      pos_.unmake_move(m);
+      continue;
+    }
+    ++legal_moves;
+    const Score score = -negamax(depth - 1, ply + 1, -beta, -alpha);
+    pos_.unmake_move(m);
+
+    if (stop_.load(std::memory_order_relaxed)) return 0;
+
+    if (score > best) {
+      best = score;
+      if (score > alpha) {
+        alpha = score;
+        update_pv(ply, m);
+        if (alpha >= beta) break;  // beta cutoff: opponent avoids this line
+      }
+    }
+  }
+
+  // No legal move: checkmate (scored by distance from the root, so the
+  // search prefers quicker mates and slower losses) or stalemate.
+  if (legal_moves == 0) return in_check ? -(kMateScore - ply) : kDrawScore;
+
+  return best;
+}
+
+bool Search::has_legal_move() {
+  MoveList moves;
+  generate_legal(pos_, moves);
+  return moves.size() > 0;
+}
+
+void Search::check_limits() {
+  if (limits_.nodes && nodes_ >= limits_.nodes) stop();
+}
+
+void Search::update_pv(int ply, Move m) {
+  pv_[ply][0] = m;
+  for (int i = 0; i < pv_length_[ply + 1]; ++i) pv_[ply][i + 1] = pv_[ply + 1][i];
+  pv_length_[ply] = pv_length_[ply + 1] + 1;
+}
+
+}  // namespace nega

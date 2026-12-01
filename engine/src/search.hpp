@@ -1,0 +1,100 @@
+#pragma once
+
+// Search: negamax alpha-beta inside an iterative-deepening loop.
+//
+// Negamax: a position's score is always from the point of view of the side
+// to move, so "my best score" is the maximum over my moves of "minus my
+// opponent's best score". One function serves both colours.
+//
+// Alpha-beta: (alpha, beta) is the window of scores that can still change
+// the result. Once a move scores >= beta the opponent would never allow this
+// position, so the remaining moves are skipped (a "beta cutoff").
+//
+// Iterative deepening: search depth 1, then 2, 3, ... until a limit is hit.
+// The last completed iteration provides the move to play.
+
+#include <atomic>
+#include <cstdint>
+#include <cstdlib>
+#include <functional>
+#include <vector>
+
+#include "eval.hpp"
+#include "position.hpp"
+#include "types.hpp"
+
+namespace nega {
+
+inline constexpr int kMaxPly = 128;
+
+inline constexpr Score kInfinite = 32000;
+// Score of delivering mate right now; a mate found n plies from the root
+// scores kMateScore - n, so shorter mates are preferred.
+inline constexpr Score kMateScore = 31000;
+// Any |score| at or above this is a mate score.
+inline constexpr Score kMateBound = kMateScore - kMaxPly;
+inline constexpr Score kDrawScore = 0;
+
+inline bool is_mate_score(Score s) {
+  return std::abs(s) >= kMateBound;
+}
+
+// Converts a mate score into full moves, as UCI "score mate <n>" expects:
+// positive if the side to move mates, negative if it gets mated.
+inline int mate_in_moves(Score s) {
+  return s > 0 ? (kMateScore - s + 1) / 2 : -(kMateScore + s) / 2;
+}
+
+struct SearchLimits {
+  int depth = kMaxPly - 1;  // maximum iteration depth
+  std::uint64_t nodes = 0;  // 0 = no node limit
+};
+
+// Sent after every completed iteration (becomes a UCI "info" line).
+struct SearchReport {
+  int depth = 0;
+  int seldepth = 0;
+  Score score = 0;
+  std::uint64_t nodes = 0;
+  std::int64_t time_ms = 0;
+  std::vector<Move> pv;
+};
+
+struct SearchResult {
+  Move best = Move::none();
+  Score score = 0;
+  int depth = 0;
+  std::uint64_t nodes = 0;
+  std::vector<Move> pv;
+};
+
+class Search {
+ public:
+  using Reporter = std::function<void(const SearchReport&)>;
+
+  // Searches `pos` (copied) until a limit is reached or stop() is called.
+  SearchResult run(const Position& pos, const SearchLimits& limits, const Reporter& report = {});
+
+  // Asks a running search to finish as soon as possible. Safe to call from
+  // another thread.
+  void stop() { stop_.store(true, std::memory_order_relaxed); }
+
+ private:
+  Score negamax(int depth, int ply, Score alpha, Score beta);
+  bool has_legal_move();
+  void check_limits();
+  void update_pv(int ply, Move m);
+
+  Position pos_;
+  SearchLimits limits_;
+  std::atomic<bool> stop_{false};
+  std::uint64_t nodes_ = 0;
+  int seldepth_ = 0;
+
+  // Triangular principal-variation table: pv_[ply] holds the best line found
+  // from `ply` onwards, built bottom-up as scores improve.
+  Move pv_[kMaxPly][kMaxPly] = {};
+  int pv_length_[kMaxPly] = {};
+};
+
+}  // namespace nega
