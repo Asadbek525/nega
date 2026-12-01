@@ -96,3 +96,18 @@ TEST_CASE(search_pv_is_a_legal_line) {
     pos.make_move(m);
   }
 }
+
+TEST_CASE(quiescence_avoids_horizon_effect) {
+  // QxP on d5 looks like +1 pawn at depth 1, but c6xd5 wins the queen.
+  // Quiescence search sees the recapture, so the engine keeps its queen.
+  const SearchResult r = search_fen("4k3/8/2p5/3p4/8/8/8/3QK3 w - - 0 1", 1);
+  CHECK(r.best.to_uci() != std::string("d1d5"));
+  CHECK_EQ(r.score, kPieceValue[QUEEN] - 2 * kPieceValue[PAWN]);
+}
+
+TEST_CASE(quiescence_resolves_exchange_sequence) {
+  // exd5 wins the knight: the recapture Qxd5 would lose the queen to Nxd5,
+  // so Black does not recapture. Nxd5 instead only trades knights.
+  const SearchResult r = search_fen("3qk3/8/8/3n4/4P3/2N5/8/4K3 w - - 0 1", 1);
+  CHECK_EQ(r.best.to_uci(), std::string("e4d5"));
+}

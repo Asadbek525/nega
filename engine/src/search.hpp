@@ -81,6 +81,7 @@ class Search {
 
  private:
   Score negamax(int depth, int ply, Score alpha, Score beta);
+  Score quiescence(int ply, Score alpha, Score beta);
   bool has_legal_move();
   void check_limits();
   void update_pv(int ply, Move m);

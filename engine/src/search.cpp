@@ -82,7 +82,8 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta) {
     return kDrawScore;
   }
 
-  if (depth <= 0 || ply >= kMaxPly - 1) return evaluate(pos_);
+  if (depth <= 0) return quiescence(ply, alpha, beta);
+  if (ply >= kMaxPly - 1) return evaluate(pos_);
 
   MoveList moves;
   generate_pseudo_legal(pos_, moves);
@@ -116,6 +117,67 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta) {
   // search prefers quicker mates and slower losses) or stalemate.
   if (legal_moves == 0) return in_check ? -(kMateScore - ply) : kDrawScore;
 
+  return best;
+}
+
+// Quiescence search: at the end of the main search, keep playing captures
+// (and queen promotions) until the position is quiet, so that the static
+// evaluation is never taken in the middle of an exchange. Without it the
+// search suffers the "horizon effect": at depth 1, QxP looks like winning a
+// pawn even if the pawn was defended and the queen is lost next move.
+Score Search::quiescence(int ply, Score alpha, Score beta) {
+  pv_length_[ply] = 0;
+
+  if ((nodes_ & 2047) == 0) check_limits();
+  if (stop_.load(std::memory_order_relaxed)) return 0;
+
+  ++nodes_;
+  if (ply > seldepth_) seldepth_ = ply;
+  if (ply >= kMaxPly - 1) return evaluate(pos_);
+
+  // In check, "doing nothing" is not an option: every evasion is searched
+  // and no evasion means checkmate.
+  const bool in_check = pos_.in_check();
+
+  Score best = -kInfinite;
+  if (!in_check) {
+    // Stand pat: the side to move is not forced to capture, so the static
+    // evaluation is a lower bound on the score.
+    best = evaluate(pos_);
+    if (best >= beta) return best;
+    if (best > alpha) alpha = best;
+  }
+
+  MoveList moves;
+  generate_pseudo_legal(pos_, moves);
+
+  int legal_moves = 0;
+  for (Move m : moves) {
+    const bool noisy = m.is_capture() || (m.is_promotion() && m.promotion_type() == QUEEN);
+    if (!in_check && !noisy) continue;
+
+    pos_.make_move(m);
+    if (last_move_was_illegal(pos_)) {
+      pos_.unmake_move(m);
+      continue;
+    }
+    ++legal_moves;
+    const Score score = -quiescence(ply + 1, -beta, -alpha);
+    pos_.unmake_move(m);
+
+    if (stop_.load(std::memory_order_relaxed)) return 0;
+
+    if (score > best) {
+      best = score;
+      if (score > alpha) {
+        alpha = score;
+        update_pv(ply, m);
+        if (alpha >= beta) break;
+      }
+    }
+  }
+
+  if (in_check && legal_moves == 0) return -(kMateScore - ply);
   return best;
 }
 
