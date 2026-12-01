@@ -1,4 +1,6 @@
+#include <sstream>
 #include <string>
+#include <vector>
 
 #include "eval.hpp"
 #include "movegen.hpp"
@@ -118,6 +120,71 @@ TEST_CASE(quiescence_resolves_exchange_sequence) {
   Position root;
   CHECK(root.set_fen(fen));
   CHECK(r.score > evaluate(root) + 250);
+}
+
+namespace {
+
+// Plays `moves` (space-separated UCI) from `fen`, so the position carries
+// the game history that repetition detection needs.
+Position position_after(const char* fen, const std::string& moves) {
+  Position pos;
+  CHECK(pos.set_fen(fen));
+  std::istringstream in(moves);
+  std::string token;
+  while (in >> token) {
+    const Move m = parse_uci_move(pos, token);
+    CHECK(m != Move::none());
+    pos.make_move(m);
+  }
+  return pos;
+}
+
+// True if the PV, played out from `root`, passes through a position that
+// is already a draw by threefold repetition or the fifty-move rule and
+// still continues: a game would end there, so the line is not real.
+bool pv_continues_past_draw(Position root, const std::vector<Move>& pv) {
+  for (std::size_t i = 0; i + 1 < pv.size(); ++i) {
+    root.make_move(pv[i]);
+    if (root.is_repetition(0) || root.is_fifty_move_draw()) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+TEST_CASE(pv_stops_at_repetition_reached_in_quiescence) {
+  // Positions from real games (fastchess warned "PV continues after
+  // threefold repetition"). A check at the root is answered by a quiet king
+  // move that repeats the position a third time; that evasion is searched
+  // in quiescence, which must recognise the draw like the main search does.
+  const struct {
+    const char* fen;
+    const char* moves;
+  } cases[] = {
+      {"rnbqk1nr/pp2ppbp/2p3p1/3p4/3PP3/8/PPPNQPPP/R1B1KBNR w KQkq - 0 1",
+       "g1f3 g8f6 e4e5 f6g4 h2h3 g4h6 d2b3 e8g8 c1f4 a7a5 a2a4 e7e6 e1c1 b8d7 c1b1 b7b6 g2g4 "
+       "f7f6 f1g2 f6e5 f4g5 d8c7 g5h6 g7h6 f3e5 d7e5 d4e5 c8a6 e2e1 c7f7 f2f3 h6f4 h3h4 f7c7 "
+       "b3d4 a8e8 h4h5 g6g5 e1c3 a6c4 h1e1 f4g3 e1e3 g3f2 b2b3 c6c5 b3c4 c5d4 d1d4 h7h6 c3d3 "
+       "f2e3 d3e3 c7c5 c2c3 c5a3 e3d3 a3b3 b1c1 b3a3 c1b1 g8h8 c4d5 a3b3 b1a1 b3a3 a1b1 a3b3 "
+       "b1a1"},
+      {"rnbqk1nr/ppp1bppp/8/3p4/8/5N2/PPPPBPPP/RNBQK2R w KQkq - 0 1",
+       "e1g1 g8f6 d2d4 e8g8 c1f4 c8f5 b1c3 b8c6 f3e5 f8e8 e2b5 f5d7 f1e1 a8b8 d1d3 c6b4 d3e2 "
+       "e7d6 b5d7 f6d7 a2a3 b4c6 e2h5 d7e5 d4e5 g7g6 e5d6 g6h5 d6c7 d8d7 c7b8q c6b8 e1e8 d7e8 "
+       "f4e3 b8c6 c3d5 e8e5 a1d1 h5h4 d5b4 e5h5 d1d2 h4h3 b4c6 b7c6 d2d8 g8g7 e3d4 f7f6 g2h3 "
+       "h5g6 g1f1 g6c2 d8d7 g7g6 d4c3 a7a5 d7d6 c2b1 f1g2 b1e4 f2f3 e4e2 g2g3 e2e3 d6f6 g6g5 "
+       "h3h4 g5h5 f6f5 h5h6 f5f6 h6h5 f6f5 h5h6"},
+  };
+  for (const auto& c : cases) {
+    const Position root = position_after(c.fen, c.moves);
+    for (int depth = 1; depth <= 5; ++depth) {
+      Position pos = root;
+      Search search;
+      SearchLimits limits;
+      limits.depth = depth;
+      const SearchResult r = search.run(pos, limits);
+      CHECK(!pv_continues_past_draw(root, r.pv));
+    }
+  }
 }
 
 TEST_CASE(quiescence_refuses_losing_exchange) {

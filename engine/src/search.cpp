@@ -83,20 +83,11 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta) {
   ++nodes_;
   if (ply > seldepth_) seldepth_ = ply;
 
-  // Draws by repetition or insufficient material (never at the root: there
-  // we must still pick a move).
-  if (ply > 0 && (pos_.is_repetition(ply) || pos_.has_insufficient_material())) {
-    return kDrawScore;
-  }
+  // Quiescence does its own draw detection.
+  if (depth <= 0) return quiescence(ply, alpha, beta);
 
   const bool in_check = pos_.in_check();
-
-  // Fifty-move rule, unless the side to move has just been checkmated.
-  if (ply > 0 && pos_.is_fifty_move_draw() && (!in_check || has_legal_move())) {
-    return kDrawScore;
-  }
-
-  if (depth <= 0) return quiescence(ply, alpha, beta);
+  if (is_draw(ply, in_check)) return kDrawScore;
   if (ply >= kMaxPly - 1) return evaluate(pos_);
 
   // Transposition table lookup. A stored result from an equal or deeper
@@ -194,11 +185,17 @@ Score Search::quiescence(int ply, Score alpha, Score beta) {
 
   ++nodes_;
   if (ply > seldepth_) seldepth_ = ply;
-  if (ply >= kMaxPly - 1) return evaluate(pos_);
 
   // In check, "doing nothing" is not an option: every evasion is searched
   // and no evasion means checkmate.
   const bool in_check = pos_.in_check();
+
+  // Captures can never repeat a position, but check evasions are often
+  // quiet moves, and one of them may complete a threefold repetition (or
+  // reach the fifty-move limit). Without this test quiescence would score
+  // that drawn position as if play went on.
+  if (is_draw(ply, in_check)) return kDrawScore;
+  if (ply >= kMaxPly - 1) return evaluate(pos_);
 
   Score best = -kInfinite;
   if (!in_check) {
@@ -255,6 +252,15 @@ void Search::check_limits() {
       (budget_.limited() && elapsed_ms(start_) >= budget_.hard_ms)) {
     stop_ = true;
   }
+}
+
+// Draws recognised below the root (at the root a move must still be
+// chosen): repetition, insufficient material, and the fifty-move rule
+// unless the side to move has just been checkmated.
+bool Search::is_draw(int ply, bool in_check) {
+  if (ply == 0) return false;
+  if (pos_.is_repetition(ply) || pos_.has_insufficient_material()) return true;
+  return pos_.is_fifty_move_draw() && (!in_check || has_legal_move());
 }
 
 void Search::update_pv(int ply, Move m) {
