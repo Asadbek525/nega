@@ -230,3 +230,32 @@ TEST_CASE(eval_mobility) {
   evaluate(Position{}, t);
   CHECK(t.raw[TERM_MOBILITY][WHITE].mg < 0);
 }
+
+TEST_CASE(eval_king_pawn_shield) {
+  // Castled king with an intact f2/g2/h2 shield vs. one with g- and h-pawns
+  // gone (no attackers in either position).
+  const ScorePair intact = raw_term("4k3/8/8/8/8/8/5PPP/6K1 w - - 0 1", TERM_KING_SAFETY, WHITE);
+  const ScorePair broken = raw_term("4k3/8/8/8/8/8/5P2/6K1 w - - 0 1", TERM_KING_SAFETY, WHITE);
+  CHECK(intact == kShieldPawnNear * 3);
+  CHECK(broken == kShieldPawnNear + kShieldPawnMissing * 2);
+  // A pawn two squares ahead (h3) still helps, less.
+  CHECK(raw_term("4k3/8/8/8/8/7P/5PP1/6K1 w - - 0 1", TERM_KING_SAFETY, WHITE) ==
+        kShieldPawnNear * 2 + kShieldPawnFar);
+  // A king that has walked up the board gets no shield term at all.
+  CHECK(raw_term("8/8/8/8/4K3/8/8/k7 w - - 0 1", TERM_KING_SAFETY, WHITE) == ScorePair{});
+}
+
+TEST_CASE(eval_king_attacks_grow_quadratically) {
+  CHECK(king_danger(0) == ScorePair{});
+  CHECK(king_danger(10).mg < 2 * king_danger(5).mg);  // more than twice as bad
+  CHECK(king_danger(1000).mg == -kKingDangerCap);
+
+  // Black king on g8 with its shield; add a white queen and then a rook
+  // bearing down on it: king safety (from Black's view) keeps dropping.
+  const ScorePair calm = raw_term("6k1/5ppp/8/8/8/8/8/4K3 w - - 0 1", TERM_KING_SAFETY, BLACK);
+  const ScorePair queen = raw_term("6k1/5ppp/8/6Q1/8/8/8/4K3 w - - 0 1", TERM_KING_SAFETY, BLACK);
+  const ScorePair queen_rook =
+      raw_term("6k1/5ppp/8/6Q1/8/8/8/4KR2 w - - 0 1", TERM_KING_SAFETY, BLACK);
+  CHECK(queen.mg < calm.mg);
+  CHECK(queen_rook.mg < queen.mg);
+}

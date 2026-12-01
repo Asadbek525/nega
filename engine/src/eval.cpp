@@ -7,11 +7,17 @@
 
 namespace nega {
 
+// clang-format off
 const TermInfo kTermInfo[TERM_NB] = {
-    {"material", "Material"},           {"placement", "Piece placement"},
-    {"doubled_pawns", "Doubled pawns"}, {"isolated_pawns", "Isolated pawns"},
-    {"passed_pawns", "Passed pawns"},   {"mobility", "Mobility"},
+    {"material",       "Material"},
+    {"placement",      "Piece placement"},
+    {"doubled_pawns",  "Doubled pawns"},
+    {"isolated_pawns", "Isolated pawns"},
+    {"passed_pawns",   "Passed pawns"},
+    {"mobility",       "Mobility"},
+    {"king_safety",    "King safety"},
 };
+// clang-format on
 
 int game_phase(const Position& pos) {
   int phase = 0;
@@ -88,6 +94,40 @@ void evaluate_mobility(const Position& pos, Color us, EvalTrace& t) {
   }
 }
 
+void evaluate_king_safety(const Position& pos, Color us, EvalTrace& t) {
+  const Color them = ~us;
+  const Square ksq = pos.king_square(us);
+  const Bitboard our_pawns = pos.pieces(us, PAWN);
+
+  // Pawn shield, only for a king still on its first two ranks.
+  if (relative_rank(us, ksq) <= 1) {
+    const int kf = file_of(ksq);
+    const int r1 = rank_of(ksq) + (us == WHITE ? 1 : -1);
+    const int r2 = rank_of(ksq) + (us == WHITE ? 2 : -2);
+    for (int f = std::max(kf - 1, 0); f <= std::min(kf + 1, 7); ++f) {
+      if (our_pawns & square_bb(make_square(f, r1))) {
+        t.raw[TERM_KING_SAFETY][us] += kShieldPawnNear;
+      } else if (our_pawns & square_bb(make_square(f, r2))) {
+        t.raw[TERM_KING_SAFETY][us] += kShieldPawnFar;
+      } else {
+        t.raw[TERM_KING_SAFETY][us] += kShieldPawnMissing;
+      }
+    }
+  }
+
+  // Attacks on the king zone.
+  const Bitboard zone = king_attacks(ksq) | square_bb(ksq);
+  const Bitboard occupied = pos.pieces();
+  int units = 0;
+  for (int pt = KNIGHT; pt <= QUEEN; ++pt) {
+    for (Bitboard b = pos.pieces(them, PieceType(pt)); b;) {
+      const Bitboard hits = attacks_bb(PieceType(pt), pop_lsb(b), occupied) & zone;
+      units += kKingAttackWeight[pt] * popcount(hits);
+    }
+  }
+  t.raw[TERM_KING_SAFETY][us] += king_danger(units);
+}
+
 // Accumulates every term for one colour.
 void evaluate_side(const Position& pos, Color us, EvalTrace& t) {
   for (int pt = PAWN; pt <= KING; ++pt) {
@@ -99,6 +139,7 @@ void evaluate_side(const Position& pos, Color us, EvalTrace& t) {
   }
   evaluate_pawns(pos, us, t);
   evaluate_mobility(pos, us, t);
+  evaluate_king_safety(pos, us, t);
 }
 
 }  // namespace

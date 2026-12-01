@@ -50,6 +50,7 @@ enum Term : int {
   TERM_ISOLATED_PAWNS,
   TERM_PASSED_PAWNS,
   TERM_MOBILITY,
+  TERM_KING_SAFETY,
   TERM_NB
 };
 
@@ -86,6 +87,26 @@ inline constexpr ScorePair kMobilityPerSquare[PIECE_TYPE_NB] = {
     {0, 0}, {4, 4}, {5, 5}, {2, 4}, {1, 2}, {0, 0},
 };
 inline constexpr int kMobilityBaseline[PIECE_TYPE_NB] = {0, 4, 7, 7, 14, 0};
+
+// King safety, judged for each side's own king (middlegame-weighted: in the
+// endgame the king should be active, not hidden).
+//  - Pawn shield: for a king on its first two ranks, each of the three files
+//    around it is checked for a friendly pawn one or two squares ahead.
+//  - King-zone attacks: the king's square and its neighbours form the zone;
+//    every enemy knight, bishop, rook or queen attack on a zone square adds
+//    "attack units" by piece weight. The penalty grows with the square of
+//    the units (capped), because several attackers together are far more
+//    dangerous than any one of them alone.
+inline constexpr ScorePair kShieldPawnNear{12, 0};  // one square ahead of the king
+inline constexpr ScorePair kShieldPawnFar{6, 0};    // two squares ahead
+inline constexpr ScorePair kShieldPawnMissing{-14, 0};
+inline constexpr int kKingAttackWeight[PIECE_TYPE_NB] = {0, 2, 2, 3, 5, 0};
+inline constexpr int kKingDangerCap = 500;
+// Converts attack units into a (negative) middlegame/endgame penalty.
+constexpr ScorePair king_danger(int units) {
+  const int mg = units * units / 2 < kKingDangerCap ? units * units / 2 : kKingDangerCap;
+  return {-mg, -units};
+}
 
 // Full breakdown of one evaluation.
 struct EvalTrace {
