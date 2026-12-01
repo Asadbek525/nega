@@ -28,3 +28,7 @@ add_executable(nega_mate_suite mate_suite.cpp)
 target_link_libraries(nega_mate_suite PRIVATE nega_core)
 
 add_test(NAME mate COMMAND nega_mate_suite)
+
+# Self-play harness (not a ctest test: it takes minutes; CI runs a short match).
+add_executable(nega_selfplay selfplay.cpp)
+target_link_libraries(nega_selfplay PRIVATE nega_core)
