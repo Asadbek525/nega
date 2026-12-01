@@ -25,3 +25,6 @@ venv/
 # Engine match output
 *.pgn
 *.log
+
+# fastchess autosave (written to the working directory during matches)
+config.json
