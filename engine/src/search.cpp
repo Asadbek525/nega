@@ -1,6 +1,7 @@
 #include "search.hpp"
 
 #include <chrono>
+#include <utility>
 
 #include "movegen.hpp"
 
@@ -22,6 +23,7 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
   limits_ = limits;
   stop_.store(false, std::memory_order_relaxed);
   nodes_ = 0;
+  tt_.new_search();
 
   SearchResult result;
 
@@ -48,7 +50,7 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
     result.pv.assign(pv_[0], pv_[0] + pv_length_[0]);
 
     if (report) {
-      report({depth, seldepth_, score, nodes_, elapsed_ms(start), result.pv});
+      report({depth, seldepth_, score, nodes_, elapsed_ms(start), result.pv, tt_.hashfull()});
     }
 
     // A mate within the searched depth is proven: deeper search cannot find
@@ -85,10 +87,38 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta) {
   if (depth <= 0) return quiescence(ply, alpha, beta);
   if (ply >= kMaxPly - 1) return evaluate(pos_);
 
+  // Transposition table lookup. A stored result from an equal or deeper
+  // search can end this node right away, if its bound allows: an exact
+  // score always, a lower bound only if it already reaches beta, an upper
+  // bound only if it cannot reach alpha. Not at the root, where we need a
+  // move and a PV, not just a score.
+  Move tt_move = Move::none();
+  if (const TTEntry* e = tt_.probe(pos_.key())) {
+    tt_move = e->move;
+    if (ply > 0 && e->depth >= depth) {
+      const Score s = score_from_tt(e->score, ply);
+      if (e->bound == Bound::EXACT || (e->bound == Bound::LOWER && s >= beta) ||
+          (e->bound == Bound::UPPER && s <= alpha)) {
+        return s;
+      }
+    }
+  }
+
   MoveList moves;
   generate_pseudo_legal(pos_, moves);
 
+  // Try the TT move first: it was best last time, so it is likely to be
+  // best (or at least cause a cutoff) again. Full move ordering follows.
+  for (int i = 0; i < moves.size(); ++i) {
+    if (moves[i] == tt_move) {
+      std::swap(moves[0], moves[i]);
+      break;
+    }
+  }
+
+  const Score original_alpha = alpha;
   Score best = -kInfinite;
+  Move best_move = Move::none();
   int legal_moves = 0;
 
   for (Move m : moves) {
@@ -107,6 +137,7 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta) {
       best = score;
       if (score > alpha) {
         alpha = score;
+        best_move = m;
         update_pv(ply, m);
         if (alpha >= beta) break;  // beta cutoff: opponent avoids this line
       }
@@ -116,6 +147,11 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta) {
   // No legal move: checkmate (scored by distance from the root, so the
   // search prefers quicker mates and slower losses) or stalemate.
   if (legal_moves == 0) return in_check ? -(kMateScore - ply) : kDrawScore;
+
+  const Bound bound = best >= beta            ? Bound::LOWER
+                      : best > original_alpha ? Bound::EXACT
+                                              : Bound::UPPER;
+  tt_.store(pos_.key(), best_move, score_to_tt(best, ply), depth, bound);
 
   return best;
 }

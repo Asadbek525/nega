@@ -21,6 +21,7 @@
 
 #include "eval.hpp"
 #include "position.hpp"
+#include "tt.hpp"
 #include "types.hpp"
 
 namespace nega {
@@ -45,6 +46,17 @@ inline int mate_in_moves(Score s) {
   return s > 0 ? (kMateScore - s + 1) / 2 : -(kMateScore + s) / 2;
 }
 
+// Mate scores are relative to the root ("mate in n plies from the root"),
+// but a TT entry can be reached at any ply. Stored mate scores are therefore
+// converted to "mate in n plies from this node" and back on retrieval;
+// without this the engine misreports mate distances and can fail to mate.
+inline Score score_to_tt(Score s, int ply) {
+  return s >= kMateBound ? s + ply : s <= -kMateBound ? s - ply : s;
+}
+inline Score score_from_tt(Score s, int ply) {
+  return s >= kMateBound ? s - ply : s <= -kMateBound ? s + ply : s;
+}
+
 struct SearchLimits {
   int depth = kMaxPly - 1;  // maximum iteration depth
   std::uint64_t nodes = 0;  // 0 = no node limit
@@ -58,6 +70,7 @@ struct SearchReport {
   std::uint64_t nodes = 0;
   std::int64_t time_ms = 0;
   std::vector<Move> pv;
+  int hashfull = 0;  // permille
 };
 
 struct SearchResult {
@@ -79,6 +92,12 @@ class Search {
   // another thread.
   void stop() { stop_.store(true, std::memory_order_relaxed); }
 
+  // UCI "setoption name Hash" and "ucinewgame".
+  void set_hash_size(std::size_t mb) { tt_.resize(mb); }
+  void clear() { tt_.clear(); }
+
+  const TranspositionTable& tt() const { return tt_; }
+
  private:
   Score negamax(int depth, int ply, Score alpha, Score beta);
   Score quiescence(int ply, Score alpha, Score beta);
@@ -86,6 +105,7 @@ class Search {
   void check_limits();
   void update_pv(int ply, Move m);
 
+  TranspositionTable tt_;
   Position pos_;
   SearchLimits limits_;
   std::atomic<bool> stop_{false};
