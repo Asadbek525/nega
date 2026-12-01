@@ -1,6 +1,7 @@
 add_executable(nega_tests
   test_bitboard.cpp
   test_draw.cpp
+  test_eval.cpp
   test_main.cpp
   test_movegen.cpp
   test_position.cpp
