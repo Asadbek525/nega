@@ -3,12 +3,76 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Nega (Uzbek: &quot;why?&quot;) is a chess engine that explains its evaluation. Play it in your browser." />
+    <meta
+      name="description"
+      content="Nega (Uzbek: &quot;why?&quot;) is a chess engine that explains its evaluation. Play it in your browser."
+    />
+    <meta name="theme-color" content="#121417" />
     <title>Nega — Ask the engine why</title>
     <link rel="icon" href="./pieces/wN.svg" type="image/svg+xml" />
   </head>
   <body>
-    <div id="app"></div>
+    <header class="site-header">
+      <h1>Nega</h1>
+      <p class="tagline"><strong>Ask the engine why.</strong></p>
+      <p class="origin">Nega (Uzbek: “why?”) is a chess engine that explains its evaluation.</p>
+    </header>
+
+    <main class="layout">
+      <section class="play" aria-label="Game">
+        <div class="board-row">
+          <div class="evalbar" id="evalbar" role="img" aria-label="Evaluation bar">
+            <div class="evalbar-fill"></div>
+            <span class="evalbar-label"></span>
+          </div>
+          <div id="board" class="board-wrap"></div>
+        </div>
+        <p class="status" id="status" aria-live="polite">Loading engine…</p>
+      </section>
+
+      <aside class="side">
+        <section class="panel controls" aria-label="Game controls">
+          <div class="field">
+            <label for="level">Level</label>
+            <select id="level"></select>
+          </div>
+          <p class="level-desc" id="level-desc"></p>
+          <div class="field">
+            <label for="color">Play as</label>
+            <select id="color">
+              <option value="white">White</option>
+              <option value="black">Black</option>
+              <option value="random">Random</option>
+            </select>
+          </div>
+          <div class="buttons">
+            <button type="button" id="new-game" class="primary">New game</button>
+            <button type="button" id="undo">Undo</button>
+            <button type="button" id="flip" aria-label="Flip board">Flip</button>
+          </div>
+        </section>
+
+        <section class="panel analysis" aria-label="Engine analysis">
+          <div class="panel-head">
+            <h2>Engine</h2>
+            <label class="toggle"><input type="checkbox" id="show-line" checked /> Show best line</label>
+          </div>
+          <p class="engine-line"><span class="score" id="score">–</span> <span id="depth" class="muted"></span></p>
+          <p class="pv" id="pv"></p>
+        </section>
+
+        <section class="panel moves-panel" aria-label="Moves">
+          <h2>Moves</h2>
+          <ol class="moves" id="moves"></ol>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="site-footer">
+      <span id="version"></span> · C++ engine compiled to WebAssembly, running in your browser ·
+      <a href="https://github.com/Asadbek525/nega">Source on GitHub</a>
+    </footer>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

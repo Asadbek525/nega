@@ -172,3 +172,268 @@ select {
   width: 100%;
   height: 100%;
 }
+
+/* --------------------------------------------------------------- layout -- */
+
+.site-header {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 20px 16px 8px;
+}
+.site-header h1 {
+  margin: 0;
+  font-size: 1.9rem;
+  letter-spacing: 0.02em;
+}
+.tagline {
+  margin: 2px 0 0;
+  color: var(--accent);
+}
+.origin {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.layout {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 12px 16px 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 20px;
+  align-items: start;
+}
+
+.board-row {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+.board-wrap {
+  flex: 1;
+  min-width: 0;
+  max-width: calc(100vh - 190px);
+}
+
+.status {
+  margin: 10px 0 0 34px;
+  min-height: 1.5em;
+  color: var(--muted);
+}
+.status.finished {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+}
+.panel h2 {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* ------------------------------------------------------------- controls -- */
+
+.field {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.level-desc {
+  margin: -4px 0 12px 78px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.field label {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+select {
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+}
+.buttons {
+  display: flex;
+  gap: 8px;
+}
+.buttons button {
+  flex: 1;
+  white-space: nowrap;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  cursor: pointer;
+}
+.buttons button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.buttons button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.buttons button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1a1407;
+  font-weight: 600;
+}
+.toggle {
+  font-size: 0.85rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------- analysis -- */
+
+.engine-line {
+  margin: 0;
+}
+.engine-line .score {
+  font-size: 1.3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pv {
+  margin: 6px 0 0;
+  min-height: 1.4em;
+  font-size: 0.92rem;
+  color: var(--text);
+}
+.hide-line .pv {
+  visibility: hidden;
+}
+
+/* ---------------------------------------------------------------- moves -- */
+
+.moves {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  font-variant-numeric: tabular-nums;
+}
+.moves li {
+  display: grid;
+  grid-template-columns: 42px 1fr 1fr;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.moves li:nth-child(odd) {
+  background: rgba(255, 255, 255, 0.03);
+}
+.move-number {
+  color: var(--muted);
+}
+.move.current {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------- eval bar -- */
+
+.evalbar {
+  position: relative;
+  width: 24px;
+  flex: none;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--black-side);
+  border: 1px solid var(--line);
+}
+.evalbar-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--white-side);
+  transition: height 0.35s ease;
+}
+.evalbar.flipped .evalbar-fill {
+  top: 0;
+  bottom: auto;
+}
+.evalbar-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--white-side);
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+.evalbar-label.on-white {
+  top: auto;
+  bottom: 4px;
+  color: var(--black-side);
+}
+.evalbar.flipped .evalbar-label {
+  top: auto;
+  bottom: 4px;
+}
+.evalbar.flipped .evalbar-label.on-white {
+  top: 4px;
+  bottom: auto;
+}
+
+/* --------------------------------------------------------------- footer -- */
+
+.site-footer {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 8px 16px 28px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.site-footer a {
+  color: var(--accent);
+}
+
+/* --------------------------------------------------------------- mobile -- */
+
+@media (max-width: 860px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+  .board-wrap {
+    max-width: none;
+  }
+  .evalbar {
+    width: 16px;
+  }
+  .status {
+    margin-left: 26px;
+  }
+}
