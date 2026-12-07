@@ -8,9 +8,13 @@ A chess engine written from scratch in C++20 that doesn't just give you a number
 every evaluation down into named components (material, piece placement, mobility, king
 safety, pawn structure, …) so you can see *why* a position is better.
 
-> 🚧 Work in progress. Milestones 1–4 (perft-verified move generation, alpha-beta search,
-> UCI, explainable evaluation, SPRT testing infrastructure) are complete; the web app with
-> the "Why?" panel comes next.
+**[▶ Play Nega in your browser](https://asadbek525.github.io/nega/)**: the C++ engine,
+compiled to WebAssembly, with an eval bar, the engine's best line and a **"Why?" panel**
+that explains every evaluation.
+
+> 🚧 Work in progress. Milestones 1–5 (perft-verified move generation, alpha-beta search,
+> UCI, explainable evaluation, SPRT testing infrastructure, web app) are built; the Lichess
+> bot comes next.
 
 ## Features (so far)
 
@@ -27,10 +31,31 @@ safety, pawn structure, …) so you can see *why* a position is better.
 - Tapered hand-crafted evaluation: material, piece-square tables, pawn structure,
   mobility, king safety, bishop pair, rooks on open files
 - **`explain` mode:** the evaluation broken down into named terms, as a table or JSON
+- Standard Algebraic Notation (SAN) for moves and principal variations
+- **Web app:** the engine compiled to WebAssembly and running in a Web Worker; play it at
+  six levels, with an eval bar, the best line, and a "Why?" panel that turns the
+  evaluation breakdown into a plain-English explanation
 - Strength testing in Python: one command plays two versions against each other and
   reports the Elo difference with error bars, or runs an SPRT; rating estimate against
   strength-limited Stockfish
 - No third-party dependencies in the engine; the Python tools use only the standard library
+
+## Architecture
+
+```
+engine/            C++20, no dependencies
+  src/             board, movegen, search, eval, explain, notation (SAN), UCI loop,
+                   websession (the API behind the web app), wasm_api (Emscripten glue)
+  tests/           unit tests, perft suite, mate suite, self-play, WASM smoke test
+web/               TypeScript + Vite, no runtime dependencies
+  src/engine/      Web Worker hosting the WASM engine, promise-based client
+  src/ui/          board, eval bar, move list, "Why?" panel
+tools/             Python: match runner with SPRT and Elo error bars, rating gauntlet
+.github/workflows/ CI on every push; GitHub Pages deployment of web/
+```
+
+The same engine core is built three ways: as the UCI executable (`nega`), as the unit-test
+binaries, and with Emscripten as `nega.wasm` for the browser.
 
 ## Board representation
 
@@ -197,6 +222,57 @@ current position, followed by a single line `json {...}` for the web UI;
 value minus Black's, and the nets sum to `score_white`. `score` is from the side to move's
 point of view, like UCI scores.
 
+## Web app
+
+[asadbek525.github.io/nega](https://asadbek525.github.io/nega/): play against the engine
+in the browser; nothing is installed and no server is involved.
+
+- **Play** as White, Black or a random colour at six levels; undo, flip the board.
+  Moves by click or drag, on desktop and phones.
+- **Eval bar and best line.** On your turn the engine analyses the position in the
+  background, and the bar and the line update after every completed search depth.
+- **"Why?" panel.** The engine's evaluation of the current position, split into its terms
+  (material, piece placement, mobility, king safety, pawn structure, bishop pair, rooks on
+  open files). A summary says who is better and why, e.g. *"White is better by 3.46 pawns,
+  mainly thanks to extra material (3.34)"*; every term has a bar and expands to its
+  middlegame/endgame values for both colours.
+- `?fen=<FEN>` in the URL starts from any position.
+
+**How it works.**
+
+```
+ page (TypeScript)                          Web Worker
+ ┌───────────────────────────┐  postMessage  ┌──────────────────────────────┐
+ │ board, eval bar, best     │ ────────────► │ nega.wasm  (Emscripten build │
+ │ line, "Why?" panel        │ ◄──────────── │ of the C++ engine)           │
+ │ owns the game: FEN+moves  │  JSON replies │ WebSession: state, search,   │
+ └───────────────────────────┘  + live info  │ explain                      │
+                                             └──────────────────────────────┘
+```
+
+- **No threads in WebAssembly.** The native engine searches on a second thread; a
+  threaded WASM build would need `SharedArrayBuffer`, which requires cross-origin isolation
+  headers GitHub Pages cannot send. Instead the whole engine runs inside a Web Worker, so
+  a long synchronous search never blocks the page. A search cannot be interrupted from
+  outside, so the page cancels one by terminating the worker and starting a fresh one
+  (about 100 KB of WebAssembly, cached).
+- **Logic in C++, testable natively.** `WebSession` (game state, legal moves in UCI and
+  SAN, game-end detection, search with live iteration reports, explain) returns JSON and
+  is covered by the ordinary unit tests; `wasm_api.cpp` is a thin `extern "C"` layer over
+  it. The browser has no chess rules of its own: legal moves, check and game end all come
+  from the perft-verified move generator.
+- **The page owns the game.** It sends the start FEN and the full move list with every
+  request; the worker brings its session in line with the fewest undo/play steps, so the
+  transposition table survives from one move to the next.
+- **Levels.** The three strong levels play at full strength with 0.5–3 s per move. The
+  three easy ones search 1–3 plies, score every root move with its own search and add
+  seeded random noise (±60 to ±300 centipawns) before picking the best, so they make
+  plausible mistakes instead of random moves. Forced mates are never blurred.
+
+Speed: on an Apple Silicon laptop the WebAssembly build searches about 2.7 million nodes
+per second (Node.js, the same V8 engine as Chrome), close to 80 % of the native build's
+3.5 million, measured on "Kiwipete" to depth 6.
+
 ## Build
 
 Requirements: a C++20 compiler (Clang or GCC) and CMake ≥ 3.20.
@@ -204,6 +280,17 @@ Requirements: a C++20 compiler (Clang or GCC) and CMake ≥ 3.20.
 ```bash
 cmake -S engine -B build
 cmake --build build -j
+```
+
+**Web app.** Additionally needs [Emscripten](https://emscripten.org/docs/getting_started/downloads.html)
+(CI uses 7.0.3) and Node.js ≥ 20:
+
+```bash
+cd web
+npm install
+npm run build:wasm   # engine -> src/wasm/nega.{js,wasm} (finds emsdk via $EMSDK or ~/emsdk)
+npm run dev          # http://localhost:5173
+npm run build        # static site in web/dist
 ```
 
 ## Usage
@@ -215,7 +302,7 @@ it to any UCI chess GUI as an engine, or talk to it directly:
 ```text
 $ ./build/nega
 uci
-id name Nega 0.3.0
+id name Nega 0.4.0
 ...
 uciok
 position fen 6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1
@@ -280,11 +367,21 @@ uses SPRT instead of eyeballing results.
 (material only), 100 games at 2 s + 0.02 s under fastchess: **+88 =12 −0, about
 +478 ± 99 Elo**, with every game ending normally (no time forfeits or illegal moves).
 
+**Web app.** The engine API behind it (`WebSession`) is unit-tested natively: game state,
+SAN, every game-end rule, undo, search scores from White's point of view, and the
+handicapped levels (legal, reproducible per seed, never blind to a mate). A Node.js smoke
+test (`engine/tests/wasm_smoke.mjs`) loads the real `nega.wasm` and drives it through the
+same calls as the browser. The TypeScript side has Vitest tests (`npm test` in `web/`)
+for the board helpers, worker syncing, the engine client (request routing, live reports,
+cancellation), undo, scores and levels, and the plain-English summaries.
+
 CI (GitHub Actions) builds with GCC and Clang on Linux and Apple Clang on macOS with
 `-Werror`; runs the unit tests, perft suite, mate suite and a short self-play match; runs
 the tests again under AddressSanitizer + UndefinedBehaviorSanitizer and under
-ThreadSanitizer (the search runs on its own thread); runs the Python tools' unit tests;
-and checks `clang-format`.
+ThreadSanitizer (the search runs on its own thread); builds the WebAssembly engine and
+smoke-tests it in Node.js; type-checks, tests and builds the web app; runs the Python
+tools' unit tests; and checks `clang-format`. Every push to `main` deploys the web app to
+GitHub Pages.
 
 ## Measuring strength (`tools/`)
 
@@ -373,9 +470,17 @@ of move overhead, and reports abnormal endings by the engine that lost.)
 2. Search + UCI protocol — **done**
 3. Evaluation + `explain` mode — **done**
 4. Testing infrastructure (SPRT, Elo estimation) — **done**
-5. Web app (WebAssembly) with a "Why?" panel
+5. Web app (WebAssembly) with a "Why?" panel — **built**, live once GitHub Pages deploys it
 6. Lichess BOT account
 7. (Optional) Eval tuning / NNUE experiment
+
+## Credits
+
+- Piece-square tables and material values: [PeSTO](https://www.chessprogramming.org/PeSTO%27s_Evaluation_Function)
+  by Ronald Friederich.
+- Chess pieces in the web app: the "cburnett" set by Colin M.L. Burnett, via
+  [lichess-org/lila](https://github.com/lichess-org/lila), used under its BSD-style
+  license (see `web/public/pieces/LICENSE.md`).
 
 ## AI assistance
 
