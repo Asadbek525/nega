@@ -18,6 +18,7 @@ import { formatScore } from "./chess/score";
 import { BoardView } from "./ui/board";
 import { EvalBar } from "./ui/evalbar";
 import { renderMoves } from "./ui/movelist";
+import { WhyPanel } from "./ui/why";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -70,6 +71,7 @@ const board = new BoardView($("board"), (uci) => {
   void update();
 });
 const evalBar = new EvalBar($("evalbar"));
+const why = new WhyPanel($("why"));
 
 // ------------------------------------------------------------ game loop --
 
@@ -94,6 +96,17 @@ async function update(): Promise<void> {
   if (gen !== generation) return;
   state = next;
   render(next);
+
+  // The breakdown is cheap (one static evaluation), so fetch it before the
+  // engine starts thinking.
+  try {
+    const breakdown = await engine.explain();
+    if (gen !== generation) return;
+    why.render(breakdown);
+  } catch (err) {
+    if (err instanceof CancelledError || gen !== generation) return;
+    console.error(err);
+  }
 
   if (next.status !== "ongoing") {
     showFinalEval(next);

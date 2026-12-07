@@ -332,6 +332,116 @@ select {
   visibility: hidden;
 }
 
+/* ------------------------------------------------------------------ why -- */
+
+.why-total {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.why-summary {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+}
+.terms {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.term-row {
+  display: grid;
+  grid-template-columns: 148px 1fr 52px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.term-row:hover,
+.term-row:focus-visible {
+  background: var(--panel-2);
+  outline: none;
+}
+.term.zero .term-label,
+.term.zero .term-value {
+  color: var(--muted);
+}
+.term-label {
+  font-size: 0.88rem;
+}
+.term-label::before {
+  content: "▸ ";
+  color: var(--muted);
+}
+.term-row[aria-expanded="true"] .term-label::before {
+  content: "▾ ";
+}
+.term-bar {
+  position: relative;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--panel-2);
+}
+.term-bar::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--muted);
+}
+.term-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+}
+.term-fill.white {
+  left: 50%;
+  background: var(--white-side);
+}
+.term-fill.black {
+  right: 50%;
+  background: #6b6f78;
+}
+.term-value {
+  text-align: right;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.term-details {
+  margin: 2px 0 8px 18px;
+  font-size: 0.82rem;
+}
+.term-details p {
+  margin: 4px 0;
+}
+.term-details table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.term-details th,
+.term-details td {
+  padding: 2px 10px 2px 0;
+  text-align: right;
+}
+.term-details th:first-child,
+.term-details td:first-child {
+  text-align: left;
+}
+.term-details th {
+  color: var(--muted);
+  font-weight: 500;
+}
+.why-foot {
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+}
+
 /* ---------------------------------------------------------------- moves -- */
 
 .moves {
