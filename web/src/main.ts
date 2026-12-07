@@ -138,6 +138,10 @@ function render(s: GameState): void {
     resultText(s.status, s.turn, human) ??
     (yourTurn ? (s.in_check ? "Check! Your move." : "Your move.") : "Nega is thinking…");
   ui.status.classList.toggle("finished", s.status !== "ongoing");
+  // A best line belongs to the position it was computed for. The eval bar
+  // and score keep their last value until the next search reports.
+  ui.pv.textContent = "";
+  ui.depth.textContent = "";
 }
 
 async function engineMove(gen: number): Promise<void> {
