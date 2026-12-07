@@ -1,7 +1,8 @@
 #include "explain.hpp"
 
 #include <cstdio>
-#include <string_view>
+
+#include "json.hpp"
 
 namespace nega {
 
@@ -11,15 +12,6 @@ std::string format(const char* fmt, auto... args) {
   char buf[256];
   std::snprintf(buf, sizeof buf, fmt, args...);
   return buf;
-}
-
-std::string json_escape(std::string_view s) {
-  std::string out;
-  for (char c : s) {
-    if (c == '"' || c == '\\') out += '\\';
-    out += c;
-  }
-  return out;
 }
 
 }  // namespace
@@ -58,14 +50,14 @@ std::string explain_json(const Position& pos) {
   EvalTrace t;
   evaluate(pos, t);
 
-  std::string out = "{\"fen\":\"" + json_escape(pos.fen()) + "\",\"side_to_move\":\"" +
+  std::string out = "{\"fen\":" + json::str(pos.fen()) + ",\"side_to_move\":\"" +
                     (pos.side_to_move() == WHITE ? "white" : "black") + "\"";
   out += format(",\"phase\":%d,\"max_phase\":%d,\"score\":%d,\"score_white\":%d,\"terms\":[",
                 t.phase, kMaxPhase, t.score, t.white_pov);
   for (int term = 0; term < TERM_NB; ++term) {
     if (term) out += ',';
-    out += "{\"id\":\"" + json_escape(kTermInfo[term].id) + "\",\"label\":\"" +
-           json_escape(kTermInfo[term].label) + "\"";
+    out += "{\"id\":" + json::str(kTermInfo[term].id) +
+           ",\"label\":" + json::str(kTermInfo[term].label);
     for (Color c : {WHITE, BLACK}) {
       out += format(",\"%s\":{\"mg\":%d,\"eg\":%d,\"value\":%d}", c == WHITE ? "white" : "black",
                     t.raw[term][c].mg, t.raw[term][c].eg, t.tapered[term][c]);
