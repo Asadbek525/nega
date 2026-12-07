@@ -12,6 +12,8 @@ safety, pawn structure, …) so you can see *why* a position is better.
 compiled to WebAssembly, with an eval bar, the engine's best line and a **"Why?" panel**
 that explains every evaluation.
 
+![Playing Nega in the browser: after 1.e4 d5 2.Nf3 dxe4 the "Why?" panel explains that Black is better mainly thanks to extra material](docs/demo.gif)
+
 > 🚧 Work in progress. Milestones 1–5 (perft-verified move generation, alpha-beta search,
 > UCI, explainable evaluation, SPRT testing infrastructure, web app) are built; the Lichess
 > bot comes next.
@@ -470,7 +472,7 @@ of move overhead, and reports abnormal endings by the engine that lost.)
 2. Search + UCI protocol — **done**
 3. Evaluation + `explain` mode — **done**
 4. Testing infrastructure (SPRT, Elo estimation) — **done**
-5. Web app (WebAssembly) with a "Why?" panel — **built**, live once GitHub Pages deploys it
+5. Web app (WebAssembly) with a "Why?" panel — **done** ([live demo](https://asadbek525.github.io/nega/))
 6. Lichess BOT account
 7. (Optional) Eval tuning / NNUE experiment
 
