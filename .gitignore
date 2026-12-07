@@ -14,7 +14,7 @@ compile_commands.json
 # Web (milestone 5)
 node_modules/
 dist/
-web/public/engine/
+web/src/wasm/
 
 # Python tooling (milestone 4+)
 __pycache__/
