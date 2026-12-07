@@ -52,6 +52,7 @@ add_library(nega_core STATIC
   src/explain.cpp
   src/movegen.cpp
   src/movepick.cpp
+  src/notation.cpp
   src/perft.cpp
   src/position.cpp
   src/search.cpp

@@ -6,6 +6,7 @@ add_executable(nega_tests
   test_main.cpp
   test_movegen.cpp
   test_movepick.cpp
+  test_notation.cpp
   test_position.cpp
   test_search.cpp
   test_timeman.cpp
