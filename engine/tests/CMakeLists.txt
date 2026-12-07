@@ -14,6 +14,7 @@ add_executable(nega_tests
   test_types.cpp
   test_uci.cpp
   test_version.cpp
+  test_websession.cpp
 )
 target_link_libraries(nega_tests PRIVATE nega_core)
 

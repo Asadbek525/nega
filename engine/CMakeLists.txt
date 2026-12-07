@@ -59,6 +59,7 @@ add_library(nega_core STATIC
   src/timeman.cpp
   src/tt.cpp
   src/types.cpp
+  src/websession.cpp
   src/uci.cpp
   src/zobrist.cpp
   src/version.cpp
