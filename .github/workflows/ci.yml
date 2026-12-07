@@ -83,6 +83,32 @@ jobs:
       - name: Self-play under ThreadSanitizer
         run: ./build/tests/nega_selfplay --games 2 --tc 2000+20
 
+  wasm:
+    name: WebAssembly (Emscripten)
+    runs-on: ubuntu-latest
+    env:
+      # Pinned so local and CI builds use the same compiler.
+      EMSDK_VERSION: "7.0.3"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          "$HOME/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$HOME/emsdk/emsdk" activate "$EMSDK_VERSION"
+
+      - name: Build
+        run: |
+          source "$HOME/emsdk/emsdk_env.sh"
+          emcmake cmake -S engine -B build-wasm -DNEGA_WERROR=ON
+          cmake --build build-wasm -j 4
+
+      - name: Smoke test in Node.js
+        run: |
+          source "$HOME/emsdk/emsdk_env.sh"
+          node engine/tests/wasm_smoke.mjs build-wasm/nega.js
+
   tools:
     name: Python tools
     runs-on: ubuntu-latest

@@ -60,23 +60,47 @@ add_library(nega_core STATIC
   src/tt.cpp
   src/types.cpp
   src/websession.cpp
-  src/uci.cpp
   src/zobrist.cpp
   src/version.cpp
 )
 target_include_directories(nega_core PUBLIC src)
-# The UCI front end runs the search on its own thread.
-find_package(Threads REQUIRED)
-target_link_libraries(nega_core PUBLIC nega_warnings Threads::Threads)
+target_link_libraries(nega_core PUBLIC nega_warnings)
 
-# Engine executable.
-add_executable(nega src/main.cpp)
-target_link_libraries(nega PRIVATE nega_core)
+if(EMSCRIPTEN)
+  # -------------------------------------------------------------------------
+  # WebAssembly build for the web app: emcmake cmake -S engine -B build-wasm
+  # Produces nega.js (an ES module factory) + nega.wasm. No threads and no
+  # UCI loop: the browser runs the engine inside a Web Worker and calls the
+  # functions in wasm_api.cpp directly.
+  # -------------------------------------------------------------------------
+  add_executable(nega_wasm src/wasm_api.cpp)
+  target_link_libraries(nega_wasm PRIVATE nega_core)
+  set_target_properties(nega_wasm PROPERTIES OUTPUT_NAME nega SUFFIX ".js")
+  target_link_options(nega_wasm PRIVATE
+    -sMODULARIZE=1
+    -sEXPORT_ES6=1
+    -sEXPORT_NAME=createNega
+    -sENVIRONMENT=worker,node
+    -sEXPORTED_RUNTIME_METHODS=cwrap
+    -sALLOW_MEMORY_GROWTH=1
+    # Search recursion: one negamax frame holds two 512-byte move arrays,
+    # up to 128 plies deep. The 64 KB default stack is far too small.
+    -sSTACK_SIZE=4MB)
+else()
+  # The UCI front end runs the search on its own thread.
+  find_package(Threads REQUIRED)
+  target_sources(nega_core PRIVATE src/uci.cpp)
+  target_link_libraries(nega_core PUBLIC Threads::Threads)
+
+  # Engine executable.
+  add_executable(nega src/main.cpp)
+  target_link_libraries(nega PRIVATE nega_core)
+endif()
 
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
 include(CTest)
-if(BUILD_TESTING)
+if(BUILD_TESTING AND NOT EMSCRIPTEN)
   add_subdirectory(tests)
 endif()
