@@ -84,7 +84,7 @@ jobs:
         run: ./build/tests/nega_selfplay --games 2 --tc 2000+20
 
   wasm:
-    name: WebAssembly (Emscripten)
+    name: WebAssembly + web app
     runs-on: ubuntu-latest
     env:
       # Pinned so local and CI builds use the same compiler.
@@ -108,6 +108,21 @@ jobs:
         run: |
           source "$HOME/emsdk/emsdk_env.sh"
           node engine/tests/wasm_smoke.mjs build-wasm/nega.js
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Web app (type-check, unit tests, production build)
+        working-directory: web
+        run: |
+          mkdir -p src/wasm && cp ../build-wasm/nega.js ../build-wasm/nega.wasm src/wasm/
+          npm ci
+          npm run typecheck
+          npm test
+          npx vite build
 
   tools:
     name: Python tools
