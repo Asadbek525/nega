@@ -46,7 +46,7 @@ void UciEngine::loop(std::istream& in) {
   while (std::getline(in, line)) {
     if (!handle(line)) return;
   }
-  if (infinite_) stop_search();
+  if (infinite_ || pondering_.load()) stop_search();
   wait_for_search();
 }
 
@@ -73,6 +73,10 @@ bool UciEngine::handle(const std::string& line) {
     cmd_go(args);
   } else if (cmd == "stop") {
     stop_search();
+  } else if (cmd == "ponderhit") {
+    // The opponent played the move we were pondering on: the search simply
+    // carries on, now under the clock.
+    pondering_.store(false);
   } else if (cmd == "quit") {
     stop_search();
     return false;
@@ -103,6 +107,9 @@ void UciEngine::cmd_uci() {
   send("option name Clear Hash type button");
   send("option name Move Overhead type spin default 30 min 0 max " +
        std::to_string(kMaxMoveOverheadMs));
+  // Announces that "go ponder" is understood; the GUI decides whether to
+  // use it, so the value itself changes nothing in the engine.
+  send("option name Ponder type check default false");
   send("uciok");
 }
 
@@ -121,6 +128,8 @@ void UciEngine::cmd_setoption(std::istringstream& args) {
       search_.clear();
     } else if (name == "move overhead") {
       move_overhead_ms_ = std::clamp(std::stoi(value), 0, kMaxMoveOverheadMs);
+    } else if (name == "ponder") {
+      // Nothing to do: see cmd_uci.
     } else {
       send("info string unknown option: " + name);
     }
@@ -192,16 +201,21 @@ void UciEngine::cmd_go(std::istringstream& args) {
       limits.nodes = std::uint64_t(std::max<std::int64_t>(next_int(), 1));
     else if (token == "infinite")
       limits.infinite = true;
+    else if (token == "ponder")
+      limits.pondering = &pondering_;
   }
 
   infinite_ = limits.infinite;
   stop_.store(false);
+  pondering_.store(limits.pondering != nullptr);
   search_thread_ = std::thread([this, limits, pos = pos_] {
     const SearchResult result =
         search_.run(pos, limits, [this](const SearchReport& r) { report(r); }, &stop_);
 
-    // UCI forbids sending bestmove during "go infinite" before "stop".
-    while (limits.infinite && !stop_.load()) {
+    // UCI forbids sending bestmove during "go infinite" before "stop", and
+    // while pondering before "ponderhit" or "stop", even if the search has
+    // nothing left to do (a forced mate, the maximum depth).
+    while ((limits.infinite || pondering_.load()) && !stop_.load()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 

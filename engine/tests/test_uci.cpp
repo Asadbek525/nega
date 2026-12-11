@@ -106,6 +106,65 @@ TEST_CASE(uci_go_infinite_waits_for_stop) {
   CHECK(out.any_starts_with("bestmove a1a8"));
 }
 
+TEST_CASE(uci_announces_ponder_support) {
+  Capture out;
+  UciEngine engine(out.sink());
+  engine.handle("uci");
+  CHECK(out.any_starts_with("option name Ponder type check"));
+  engine.handle("setoption name Ponder value true");
+  CHECK(!out.any_contains("unknown option"));
+}
+
+TEST_CASE(uci_ponder_ignores_the_clock_until_ponderhit) {
+  Capture out;
+  UciEngine engine(out.sink());
+  engine.handle("position startpos moves e2e4 e7e5");
+  // With 200 ms on the clock a normal search would answer within 100 ms.
+  engine.handle("go ponder wtime 200 btime 200");
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  CHECK(!out.any_starts_with("bestmove"));
+
+  // The pondering time counts as thinking time, so the answer is immediate.
+  const auto t0 = std::chrono::steady_clock::now();
+  engine.handle("ponderhit");
+  engine.wait_for_search();
+  const auto ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
+          .count();
+  CHECK(out.any_starts_with("bestmove "));
+  CHECK(ms < 500);
+}
+
+TEST_CASE(uci_ponder_miss_is_ended_by_stop) {
+  Capture out;
+  UciEngine engine(out.sink());
+  engine.handle("position startpos moves e2e4 e7e5");
+  engine.handle("go ponder wtime 60000 btime 60000");
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  CHECK(!out.any_starts_with("bestmove"));
+  engine.handle("stop");
+  CHECK(out.any_starts_with("bestmove "));
+
+  // The engine is ready for the position that was actually reached.
+  engine.handle("position startpos moves e2e4 c7c5");
+  engine.handle("go depth 3");
+  engine.wait_for_search();
+  CHECK(out.last().rfind("bestmove ", 0) == 0);
+}
+
+TEST_CASE(uci_ponder_holds_back_a_finished_search) {
+  Capture out;
+  UciEngine engine(out.sink());
+  // Mate in one: the search is over at once, but the opponent has not moved.
+  engine.handle("position fen 6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1");
+  engine.handle("go ponder wtime 60000 btime 60000");
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  CHECK(!out.any_starts_with("bestmove"));
+  engine.handle("ponderhit");
+  engine.wait_for_search();
+  CHECK(out.any_starts_with("bestmove a1a8"));
+}
+
 TEST_CASE(uci_go_with_clock_finishes_in_time) {
   Capture out;
   UciEngine engine(out.sink());

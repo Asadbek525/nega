@@ -68,6 +68,13 @@ struct SearchLimits {
   // Search until stopped externally ("go infinite"): no time limit, and do
   // not stop early on a proven mate.
   bool infinite = false;
+  // Pondering ("go ponder"): the position is the one expected after the
+  // opponent's most likely reply, searched on the opponent's time. While
+  // this flag is true the search behaves like an infinite one; when the
+  // caller clears it ("ponderhit": the opponent did play that move) the
+  // clock limits apply, counted from the start of the search, so time
+  // already spent pondering is time saved. Owned by the caller; may be null.
+  const std::atomic<bool>* pondering = nullptr;
 };
 
 // Sent after every completed iteration (becomes a UCI "info" line).
@@ -117,6 +124,7 @@ class Search {
   bool has_legal_move();
   bool is_draw(int ply, bool in_check);
   void check_limits();
+  bool pondering() const;
   void update_pv(int ply, Move m);
 
   TranspositionTable tt_;

@@ -160,7 +160,7 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
       report({depth, seldepth_, score, nodes_, elapsed_ms(start_), result.pv, tt_.hashfull()});
     }
 
-    if (limits_.infinite) continue;
+    if (limits_.infinite || pondering()) continue;
 
     // A mate within the searched depth is proven: deeper search cannot find
     // anything better (a shorter mate would already have been found).
@@ -491,9 +491,13 @@ bool Search::has_legal_move() {
 void Search::check_limits() {
   if ((stop_signal_ && stop_signal_->load(std::memory_order_relaxed)) ||
       (limits_.nodes && nodes_ >= limits_.nodes) ||
-      (budget_.limited() && elapsed_ms(start_) >= budget_.hard_ms)) {
+      (budget_.limited() && !pondering() && elapsed_ms(start_) >= budget_.hard_ms)) {
     stop_ = true;
   }
+}
+
+bool Search::pondering() const {
+  return limits_.pondering && limits_.pondering->load(std::memory_order_relaxed);
 }
 
 // Draws recognised below the root (at the root a move must still be

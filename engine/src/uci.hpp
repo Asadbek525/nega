@@ -65,6 +65,8 @@ class UciEngine {
   Search search_;
   std::thread search_thread_;
   std::atomic<bool> stop_{false};
+  // True between "go ponder" and "ponderhit" (or "stop").
+  std::atomic<bool> pondering_{false};
   bool infinite_ = false;
   std::int64_t move_overhead_ms_ = 30;
 };
