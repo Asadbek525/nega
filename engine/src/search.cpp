@@ -355,6 +355,10 @@ Score Search::quiescence(int ply, Score alpha, Score beta) {
   for (Move m = picker.next(); m != Move::none(); m = picker.next()) {
     const bool noisy = m.is_capture() || (m.is_promotion() && m.promotion_type() == QUEEN);
     if (!in_check && !noisy) continue;
+    // A capture that loses material on the spot will not raise the score
+    // above standing pat; skipping it keeps quiescence small. In check
+    // every evasion counts, however bad it looks.
+    if (!in_check && picker.last_was_losing_capture()) continue;
 
     pos_.make_move(m);
     if (last_move_was_illegal(pos_)) {

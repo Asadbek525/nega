@@ -5,14 +5,16 @@
 // nodes plain minimax would. Moves are tried in this order:
 //
 //   1. the transposition-table move (best move from an earlier search)
-//   2. captures and queen promotions, by MVV-LVA: Most Valuable Victim
-//      first, and among equal victims the Least Valuable Attacker first
-//      (PxQ before QxQ before QxP)
+//   2. captures and queen promotions that do not lose material (see
+//      see.hpp), by MVV-LVA: Most Valuable Victim first, and among equal
+//      victims the Least Valuable Attacker first (PxQ before QxQ before QxP)
 //   3. killer moves: quiet moves that caused a beta cutoff at the same ply
 //      in a sibling position; they often refute this position too
 //   4. other quiet moves, by history score: how often the move (by colour,
 //      from, to) caused cutoffs anywhere in the tree
-//   5. under-promotions, which are almost never best
+//   5. captures that lose material (QxP when the pawn is defended): most
+//      of them are simply bad, so every quiet move gets its chance first
+//   6. under-promotions, which are almost never best
 //
 // Moves are picked lazily, one selection-sort step at a time: if the first
 // move already causes a cutoff, sorting the rest would be wasted work.
@@ -53,6 +55,9 @@ class MovePicker {
 
   // Returns the next-best move, or Move::none() when all have been returned.
   Move next();
+  // True if the move just returned by next() is a capture that loses
+  // material according to static exchange evaluation.
+  bool last_was_losing_capture() const;
 
  private:
   MoveList moves_;

@@ -68,6 +68,33 @@ TEST_CASE(movepicker_band_order) {
   CHECK(index_of(order, "a7a8r") >= n - 3);
 }
 
+TEST_CASE(movepicker_puts_losing_captures_after_quiet_moves) {
+  // Qxd5 loses the queen to c6xd5; Qxa4 wins a clean pawn.
+  Position pos;
+  CHECK(pos.set_fen("4k3/8/2p5/3p4/p7/8/8/3QK3 w - - 0 1"));
+  MoveList moves;
+  generate_pseudo_legal(pos, moves);
+  MovePicker picker(pos, moves, Move::none(), nullptr, nullptr);
+
+  CHECK_EQ(picker.next().to_uci(), std::string("d1a4"));
+  CHECK(!picker.last_was_losing_capture());
+
+  bool seen_quiet = false;
+  bool seen_losing = false;
+  for (Move m = picker.next(); m != Move::none(); m = picker.next()) {
+    if (m.to_uci() == "d1d5") {
+      CHECK(picker.last_was_losing_capture());
+      CHECK(seen_quiet);
+      seen_losing = true;
+    } else {
+      CHECK(!picker.last_was_losing_capture());
+      CHECK(!seen_losing);  // nothing comes after it in this position
+      seen_quiet = true;
+    }
+  }
+  CHECK(seen_losing);
+}
+
 TEST_CASE(movepicker_returns_every_move_once) {
   Position pos;
   CHECK(pos.set_fen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"));

@@ -4,6 +4,8 @@
 #include <cstdlib>
 #include <utility>
 
+#include "see.hpp"
+
 namespace nega {
 
 namespace {
@@ -12,7 +14,20 @@ namespace {
 constexpr int kTTMoveScore = 1 << 30;
 constexpr int kCaptureScore = 1 << 28;
 constexpr int kKillerScore = 1 << 27;             // first killer; second is one less
-constexpr int kUnderPromotionScore = -(1 << 28);  // below every history score
+constexpr int kLosingCaptureScore = -(1 << 26);   // below every history score
+constexpr int kUnderPromotionScore = -(1 << 28);  // below everything else
+constexpr int kBandWidth = 1 << 10;               // more than any MVV-LVA score
+
+// A capture can only lose material if the capturing piece is worth more
+// than what it takes; only then is the (more expensive) exchange
+// evaluation needed.
+bool loses_material(const Position& pos, Move m) {
+  if (!m.is_capture() || m.is_promotion()) return false;
+  const PieceType attacker = type_of(pos.piece_on(m.from()));
+  const PieceType victim = m.is_en_passant() ? PAWN : type_of(pos.piece_on(m.to()));
+  if (kSeeValue[victim] >= kSeeValue[attacker]) return false;
+  return !see_ge(pos, m, 0);
+}
 
 }  // namespace
 
@@ -58,7 +73,7 @@ MovePicker::MovePicker(const Position& pos, const MoveList& moves, Move tt_move,
     } else if (m.is_promotion() && m.promotion_type() != QUEEN) {
       s = kUnderPromotionScore + mvv_lva(pos, m);
     } else if (m.is_capture() || m.is_promotion()) {
-      s = kCaptureScore + mvv_lva(pos, m);
+      s = (loses_material(pos, m) ? kLosingCaptureScore : kCaptureScore) + mvv_lva(pos, m);
     } else if (killers && m == killers[0]) {
       s = kKillerScore;
     } else if (killers && m == killers[1]) {
@@ -78,6 +93,12 @@ Move MovePicker::next() {
   std::swap(moves_[index_], moves_[best]);
   std::swap(scores_[index_], scores_[best]);
   return moves_[index_++];
+}
+
+bool MovePicker::last_was_losing_capture() const {
+  if (index_ == 0) return false;
+  const int s = scores_[index_ - 1];
+  return s >= kLosingCaptureScore - kBandWidth && s < kLosingCaptureScore + kBandWidth;
 }
 
 }  // namespace nega

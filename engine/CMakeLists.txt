@@ -56,6 +56,7 @@ add_library(nega_core STATIC
   src/perft.cpp
   src/position.cpp
   src/search.cpp
+  src/see.cpp
   src/timeman.cpp
   src/tt.cpp
   src/types.cpp
