@@ -15,6 +15,7 @@ The cache lives in $NEGA_CACHE, or ~/.cache/nega if that is not set.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import shutil
 import subprocess
@@ -47,6 +48,13 @@ def cache_dir() -> Path:
     return Path(os.environ.get("NEGA_CACHE", Path.home() / ".cache" / "nega"))
 
 
+def worktree_build_dir(repo: Path = REPO) -> Path:
+    """Where WORKTREE is built. One directory per checkout: CMake refuses to
+    reuse a build directory that was configured from another source path."""
+    tag = hashlib.sha256(str(repo).encode()).hexdigest()[:12]
+    return cache_dir() / "worktree-builds" / tag
+
+
 def _git(*args: str) -> str:
     return subprocess.run(
         ["git", "-C", str(REPO), *args], check=True, capture_output=True, text=True
@@ -77,7 +85,7 @@ def _cmake_build(source: Path, build: Path, quiet: bool) -> Path:
 def build(ref: str, quiet: bool = True) -> EngineBuild:
     """Returns the path of a Release binary for `ref`, building it if needed."""
     if ref == WORKTREE:
-        binary = _cmake_build(REPO / "engine", cache_dir() / "worktree-build", quiet)
+        binary = _cmake_build(REPO / "engine", worktree_build_dir(), quiet)
         return EngineBuild(ref, None, binary)
 
     sha = resolve(ref)
