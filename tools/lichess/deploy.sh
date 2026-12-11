@@ -22,6 +22,21 @@ SHA="$(git rev-parse --verify "$REF^{commit}")"
 CACHE="${NEGA_CACHE:-$HOME/.cache/nega}"
 BRIDGE="$CACHE/lichess-bot"
 
+# The bot's settings travel with the engine they were written for: an
+# option the deployed engine does not know would stop it from starting. So
+# the working tree must agree with the revision, and the files that go to
+# the server are taken from the revision, not from the working tree (which
+# may change while this script waits for a game to finish).
+if ! git diff --quiet "$SHA" -- tools/lichess/config.yml tools/lichess/nega-bot.service; then
+  echo "tools/lichess/config.yml or nega-bot.service differ from ${SHA:0:7}:" \
+    "commit or stash the changes, or deploy the revision they belong to. Nothing was changed." >&2
+  exit 1
+fi
+SETTINGS="$(mktemp -d)"
+trap 'rm -rf "$SETTINGS"' EXIT
+git show "$SHA:tools/lichess/config.yml" > "$SETTINGS/config.yml"
+git show "$SHA:tools/lichess/nega-bot.service" > "$SETTINGS/nega-bot.service"
+
 # The same revision must pass the offline end-to-end check before it goes online.
 python3 tools/lichess_bot.py setup --engine "$SHA" >/dev/null
 python3 tools/lichess_bot.py check
@@ -53,8 +68,8 @@ rsync -a --delete --exclude .git --exclude __pycache__ --exclude .pytest_cache \
   --exclude /engines/nega --exclude /game_records --exclude /lichess_bot_auto_logs \
   "$BRIDGE/src/" "$HOST":nega-bot/lichess-bot/
 rsync -a --delete --exclude __pycache__ "$SITE/" "$HOST":nega-bot/site-packages/
-scp -q tools/lichess/config.yml "$HOST":nega-bot/config.yml
-scp -q tools/lichess/nega-bot.service "$HOST":.config/systemd/user/
+scp -q "$SETTINGS/config.yml" "$HOST":nega-bot/config.yml
+scp -q "$SETTINGS/nega-bot.service" "$HOST":.config/systemd/user/
 scp -q "$BINARY" "$HOST":nega-bot/lichess-bot/engines/nega.new
 
 ssh "$HOST" "echo ${SHA} > ~/nega-bot/REVISION"
