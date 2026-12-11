@@ -112,6 +112,7 @@ class Search {
   void clear() {
     tt_.clear();
     history_.clear();
+    continuation_history_.clear();
   }
 
   const TranspositionTable& tt() const { return tt_; }
@@ -140,6 +141,12 @@ class Search {
   // Move-ordering state (see movepick.hpp).
   Move killers_[kMaxPly][2] = {};
   HistoryTable history_;
+  ContinuationHistory continuation_history_;
+  // continuation_[ply + 2] is the table for the move played at `ply`, or
+  // null after a null move. The offset keeps "two plies ago" in bounds at
+  // the root, where both entries are null.
+  PieceToHistory* continuation_[kMaxPly + 2] = {};
+  void update_quiet_stats(int ply, Move m, int bonus);
 
   // Triangular principal-variation table: pv_[ply] holds the best line found
   // from `ply` onwards, built bottom-up as scores improve.

@@ -37,6 +37,12 @@ void HistoryTable::update(Color c, Move m, int bonus) {
   h += bonus - h * std::abs(bonus) / kMax;
 }
 
+void PieceToHistory::update(Piece pc, Square to, int bonus) {
+  std::int16_t& h = table_[pc][to];
+  bonus = std::clamp(bonus, -HistoryTable::kMax, HistoryTable::kMax);
+  h = std::int16_t(h + bonus - h * std::abs(bonus) / HistoryTable::kMax);
+}
+
 void HistoryTable::clear() {
   for (auto& by_color : table_)
     for (auto& from : by_color)
@@ -62,7 +68,8 @@ int mvv_lva(const Position& pos, Move m) {
 }
 
 MovePicker::MovePicker(const Position& pos, const MoveList& moves, Move tt_move,
-                       const Move* killers, const HistoryTable* history)
+                       const Move* killers, const HistoryTable* history,
+                       const PieceToHistory* const* continuations)
     : moves_(moves) {
   const Color us = pos.side_to_move();
   for (int i = 0; i < moves_.size(); ++i) {
@@ -80,6 +87,12 @@ MovePicker::MovePicker(const Position& pos, const MoveList& moves, Move tt_move,
       s = kKillerScore - 1;
     } else {
       s = history ? history->get(us, m) : 0;
+      if (continuations) {
+        const Piece pc = pos.piece_on(m.from());
+        for (int i = 0; i < 2; ++i) {
+          if (continuations[i]) s += continuations[i]->get(pc, m.to());
+        }
+      }
     }
   }
 }

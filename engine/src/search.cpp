@@ -253,6 +253,7 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
   if (can_prune && allow_null && depth >= kNullMinDepth && static_eval >= beta &&
       pos_.has_non_pawn_material(us)) {
     const int reduction = kNullBaseReduction + depth / kNullDepthDivisor;
+    continuation_[ply + 2] = nullptr;
     pos_.make_null_move();
     const Score score = -negamax(depth - 1 - reduction, ply + 1, -beta, -beta + 1, false);
     pos_.unmake_null_move();
@@ -263,7 +264,10 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
 
   MoveList moves;
   generate_pseudo_legal(pos_, moves);
-  MovePicker picker(pos_, moves, tt_move, killers_[ply], &history_);
+  // The moves played one and two plies ago (continuation_[ply + 1] and
+  // continuation_[ply]) select the continuation-history tables.
+  const PieceToHistory* const continuations[2] = {continuation_[ply + 1], continuation_[ply]};
+  MovePicker picker(pos_, moves, tt_move, killers_[ply], &history_, continuations);
 
   const Score original_alpha = alpha;
   Score best = -kInfinite;
@@ -287,6 +291,7 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
       continue;
     }
 
+    continuation_[ply + 2] = &continuation_history_.after(pos_.piece_on(m.from()), m.to());
     pos_.make_move(m);
     if (last_move_was_illegal(pos_)) {
       pos_.unmake_move(m);
@@ -364,8 +369,8 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
               killers_[ply][0] = m;
             }
             const int bonus = depth * depth;
-            history_.update(us, m, bonus);
-            for (int i = 0; i < quiet_count; ++i) history_.update(us, quiets_tried[i], -bonus);
+            update_quiet_stats(ply, m, bonus);
+            for (int i = 0; i < quiet_count; ++i) update_quiet_stats(ply, quiets_tried[i], -bonus);
           }
           break;
         }
@@ -507,6 +512,17 @@ bool Search::is_draw(int ply, bool in_check) {
   if (ply == 0) return false;
   if (pos_.is_repetition(ply) || pos_.has_insufficient_material()) return true;
   return pos_.is_fifty_move_draw() && (!in_check || has_legal_move());
+}
+
+// Rewards (or, with a negative bonus, penalises) a quiet move in the
+// history table and in the continuation histories of the two moves that
+// led to this node.
+void Search::update_quiet_stats(int ply, Move m, int bonus) {
+  history_.update(pos_.side_to_move(), m, bonus);
+  const Piece pc = pos_.piece_on(m.from());
+  for (PieceToHistory* table : {continuation_[ply + 1], continuation_[ply]}) {
+    if (table) table->update(pc, m.to(), bonus);
+  }
 }
 
 void Search::update_pv(int ply, Move m) {

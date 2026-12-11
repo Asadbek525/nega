@@ -95,6 +95,44 @@ TEST_CASE(movepicker_puts_losing_captures_after_quiet_moves) {
   CHECK(seen_losing);
 }
 
+TEST_CASE(continuation_history_orders_quiet_moves) {
+  // Two quiet knight moves with no history at all: the one that has done
+  // well as a reply to the previous move comes first, and a follow-up
+  // bonus two plies back can outweigh it.
+  Position pos;
+  CHECK(pos.set_fen("4k3/8/8/8/8/2N5/8/4K3 w - - 0 1"));
+  MoveList moves;
+  generate_pseudo_legal(pos, moves);
+  HistoryTable history;
+
+  PieceToHistory reply;
+  reply.update(W_KNIGHT, E4, 400);
+  PieceToHistory follow_up;
+  follow_up.update(W_KNIGHT, B5, 900);
+
+  {
+    const PieceToHistory* const tables[2] = {&reply, nullptr};
+    MovePicker picker(pos, moves, Move::none(), nullptr, &history, tables);
+    CHECK_EQ(picker.next().to_uci(), std::string("c3e4"));
+  }
+  {
+    const PieceToHistory* const tables[2] = {&reply, &follow_up};
+    MovePicker picker(pos, moves, Move::none(), nullptr, &history, tables);
+    CHECK_EQ(picker.next().to_uci(), std::string("c3b5"));
+    CHECK_EQ(picker.next().to_uci(), std::string("c3e4"));
+  }
+}
+
+TEST_CASE(continuation_history_scores_stay_bounded) {
+  PieceToHistory table;
+  for (int i = 0; i < 1000; ++i) table.update(B_QUEEN, H8, 5000);
+  CHECK(table.get(B_QUEEN, H8) > 0);
+  CHECK(table.get(B_QUEEN, H8) <= HistoryTable::kMax);
+  for (int i = 0; i < 1000; ++i) table.update(B_QUEEN, H8, -5000);
+  CHECK(table.get(B_QUEEN, H8) >= -HistoryTable::kMax);
+  CHECK_EQ(table.get(W_PAWN, A1), 0);
+}
+
 TEST_CASE(movepicker_returns_every_move_once) {
   Position pos;
   CHECK(pos.set_fen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"));
