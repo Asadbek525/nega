@@ -115,10 +115,16 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
   ++nodes_;
   if (ply > seldepth_) seldepth_ = ply;
 
+  // Check extension: a check leaves only a handful of replies, so looking
+  // one ply deeper is cheap, and it is exactly in these forcing lines that
+  // tactics hide. It also means the search never drops into quiescence
+  // while in check.
+  const bool in_check = pos_.in_check();
+  if (in_check) ++depth;
+
   // Quiescence does its own draw detection.
   if (depth <= 0) return quiescence(ply, alpha, beta);
 
-  const bool in_check = pos_.in_check();
   if (is_draw(ply, in_check)) return kDrawScore;
   if (ply >= kMaxPly - 1) return evaluate(pos_);
 

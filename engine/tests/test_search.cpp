@@ -51,6 +51,15 @@ TEST_CASE(search_finds_rook_ladder_mate_in_two) {
   CHECK_EQ(mate_in_moves(r.score), 2);
 }
 
+TEST_CASE(check_extension_sees_through_forcing_lines) {
+  // 1.Qd8+ Bxd8 2.Re8#. Three plies, the last one a quiet move: a plain
+  // depth-2 search stops before the mating move. Because the first move is
+  // a check and the search extends checks, depth 2 is enough.
+  const SearchResult r = search_fen("r1b2k1r/ppp1bppp/8/1B1Q4/5q2/2P5/PPP2PPP/R3R1K1 w - - 1 1", 2);
+  CHECK_EQ(r.best.to_uci(), std::string("d5d8"));
+  CHECK_EQ(mate_in_moves(r.score), 2);
+}
+
 TEST_CASE(search_reports_being_mated) {
   // Black's only move is Kb8, then Rh8 is mate.
   const SearchResult r = search_fen("k7/8/1K6/8/8/8/8/7R b - - 0 1", 4);
