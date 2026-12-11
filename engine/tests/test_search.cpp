@@ -129,6 +129,21 @@ TEST_CASE(quiescence_avoids_horizon_effect) {
   CHECK(r.score > 500);  // still a queen against two pawns
 }
 
+TEST_CASE(quiescence_results_are_stored_in_the_transposition_table) {
+  // At depth 1 every reply to the root moves is a quiescence node.
+  Position pos;
+  CHECK(pos.set_fen("4k3/8/2p5/3p4/8/8/8/3QK3 w - - 0 1"));
+  Search search;
+  SearchLimits limits;
+  limits.depth = 1;
+  search.run(pos, limits);
+
+  pos.make_move(parse_uci_move(pos, "d1d4"));
+  const TTEntry* e = search.tt().probe(pos.key());
+  CHECK(e != nullptr);
+  if (e) CHECK_EQ(int(e->depth), 0);
+}
+
 TEST_CASE(quiescence_resolves_exchange_sequence) {
   // Either capture on d5 wins the knight outright: after exd5 the recapture
   // Qxd5 loses the queen to Nxd5, and after Nxd5 it loses it to exd5.

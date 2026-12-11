@@ -377,7 +377,25 @@ Score Search::quiescence(int ply, Score alpha, Score beta) {
   if (is_draw(ply, in_check)) return kDrawScore;
   if (ply >= kMaxPly - 1) return evaluate(pos_);
 
+  // Transposition table. Quiescence positions are reached again and again
+  // through different capture orders. Any stored result is at least as deep
+  // as a quiescence search, so any entry may end the node (outside the PV).
+  const bool pv_node = beta - alpha > 1;
+  Move tt_move = Move::none();
+  if (const TTEntry* e = tt_.probe(pos_.key())) {
+    tt_move = e->move;
+    if (!pv_node) {
+      const Score s = score_from_tt(e->score, ply);
+      if (e->bound == Bound::EXACT || (e->bound == Bound::LOWER && s >= beta) ||
+          (e->bound == Bound::UPPER && s <= alpha)) {
+        return s;
+      }
+    }
+  }
+
+  const Score original_alpha = alpha;
   Score best = -kInfinite;
+  Move best_move = Move::none();
   if (!in_check) {
     // Stand pat: the side to move is not forced to capture, so the static
     // evaluation is a lower bound on the score.
@@ -388,7 +406,7 @@ Score Search::quiescence(int ply, Score alpha, Score beta) {
 
   MoveList moves;
   generate_pseudo_legal(pos_, moves);
-  MovePicker picker(pos_, moves, Move::none(), nullptr, nullptr);
+  MovePicker picker(pos_, moves, tt_move, nullptr, nullptr);
 
   int legal_moves = 0;
   for (Move m = picker.next(); m != Move::none(); m = picker.next()) {
@@ -414,6 +432,7 @@ Score Search::quiescence(int ply, Score alpha, Score beta) {
       best = score;
       if (score > alpha) {
         alpha = score;
+        best_move = m;
         update_pv(ply, m);
         if (alpha >= beta) break;
       }
@@ -421,6 +440,11 @@ Score Search::quiescence(int ply, Score alpha, Score beta) {
   }
 
   if (in_check && legal_moves == 0) return -(kMateScore - ply);
+
+  const Bound bound = best >= beta            ? Bound::LOWER
+                      : best > original_alpha ? Bound::EXACT
+                                              : Bound::UPPER;
+  tt_.store(pos_.key(), best_move, score_to_tt(best, ply), 0, bound);
   return best;
 }
 
