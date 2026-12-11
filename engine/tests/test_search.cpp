@@ -139,8 +139,8 @@ TEST_CASE(quiescence_results_are_stored_in_the_transposition_table) {
   search.run(pos, limits);
 
   pos.make_move(parse_uci_move(pos, "d1d4"));
-  const TTEntry* e = search.tt().probe(pos.key());
-  CHECK(e != nullptr);
+  const auto e = search.tt().probe(pos.key());
+  CHECK(e.has_value());
   if (e) CHECK_EQ(int(e->depth), 0);
 }
 

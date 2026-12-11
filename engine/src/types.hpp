@@ -151,6 +151,12 @@ class Move {
       : data_(std::uint16_t(from | (to << 6) | (flag << 12))) {}
 
   static constexpr Move none() { return Move(); }
+  // Rebuilds a move from raw(), e.g. out of the transposition table.
+  static constexpr Move from_raw(std::uint16_t raw) {
+    Move m;
+    m.data_ = raw;
+    return m;
+  }
 
   constexpr Square from() const { return Square(data_ & 0x3F); }
   constexpr Square to() const { return Square((data_ >> 6) & 0x3F); }

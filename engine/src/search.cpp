@@ -215,7 +215,7 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
   // bound only if it cannot reach alpha. Not at PV nodes (which include the
   // root), where we need a move and a full line, not just a score.
   Move tt_move = Move::none();
-  if (const TTEntry* e = tt_.probe(pos_.key())) {
+  if (const auto e = tt_.probe(pos_.key())) {
     tt_move = e->move;
     if (!pv_node && e->depth >= depth) {
       const Score s = score_from_tt(e->score, ply);
@@ -428,7 +428,7 @@ Score Search::quiescence(int ply, Score alpha, Score beta) {
   // as a quiescence search, so any entry may end the node (outside the PV).
   const bool pv_node = beta - alpha > 1;
   Move tt_move = Move::none();
-  if (const TTEntry* e = tt_.probe(pos_.key())) {
+  if (const auto e = tt_.probe(pos_.key())) {
     tt_move = e->move;
     if (!pv_node) {
       const Score s = score_from_tt(e->score, ply);
