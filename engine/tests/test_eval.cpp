@@ -275,3 +275,35 @@ TEST_CASE(eval_rook_files) {
   // Black rook on the open c-file.
   CHECK(raw_term("2r1k3/8/8/8/8/8/8/4K3 w - - 0 1", TERM_ROOK_FILES, BLACK) == kRookOpenFile);
 }
+
+TEST_CASE(default_params_are_the_named_constants) {
+  const EvalParams& p = default_eval_params();
+  CHECK(p.material[QUEEN] == kMaterial[QUEEN]);
+  CHECK(p.passed_pawn[5] == kPassedPawn[5]);
+  CHECK(p.bishop_pair == kBishopPair);
+  CHECK_EQ(p.king_danger_cap, kKingDangerCap);
+  // The engine's own evaluation is the parameterised one with the defaults.
+  Position pos;
+  CHECK(pos.set_fen("r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 0 8"));
+  EvalTrace a, b;
+  CHECK_EQ(evaluate(pos, a), evaluate(pos, b, p));
+}
+
+TEST_CASE(changed_params_change_exactly_their_term) {
+  // White has the bishop pair, Black a bishop and a knight; nothing else in
+  // the position depends on the bishop-pair bonus.
+  Position pos;
+  CHECK(pos.set_fen("2b1k1n1/8/8/8/8/8/8/2B1KB2 w - - 0 1"));
+  EvalParams p = default_eval_params();
+  EvalTrace before, after;
+  evaluate(pos, before, p);
+  p.bishop_pair = p.bishop_pair + ScorePair{24, 48};
+  evaluate(pos, after, p);
+  CHECK_EQ(after.raw[TERM_BISHOP_PAIR][WHITE].mg, before.raw[TERM_BISHOP_PAIR][WHITE].mg + 24);
+  CHECK_EQ(after.raw[TERM_BISHOP_PAIR][WHITE].eg, before.raw[TERM_BISHOP_PAIR][WHITE].eg + 48);
+  CHECK(after.white_pov > before.white_pov);
+  for (int term = 0; term < TERM_NB; ++term) {
+    if (term == TERM_BISHOP_PAIR) continue;
+    CHECK_EQ(after.net(Term(term)), before.net(Term(term)));
+  }
+}

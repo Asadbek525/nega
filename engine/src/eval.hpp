@@ -105,8 +105,8 @@ inline constexpr ScorePair kShieldPawnMissing{-14, 0};
 inline constexpr int kKingAttackWeight[PIECE_TYPE_NB] = {0, 2, 2, 3, 5, 0};
 inline constexpr int kKingDangerCap = 500;
 // Converts attack units into a (negative) middlegame/endgame penalty.
-constexpr ScorePair king_danger(int units) {
-  const int mg = units * units / 2 < kKingDangerCap ? units * units / 2 : kKingDangerCap;
+constexpr ScorePair king_danger(int units, int cap = kKingDangerCap) {
+  const int mg = units * units / 2 < cap ? units * units / 2 : cap;
   return {-mg, -units};
 }
 
@@ -117,6 +117,29 @@ inline constexpr ScorePair kBishopPair{30, 50};
 // (semi-open) can use the whole file.
 inline constexpr ScorePair kRookOpenFile{25, 10};
 inline constexpr ScorePair kRookSemiOpenFile{12, 6};
+
+// Every weight of the evaluation in one object. The engine always plays
+// with default_eval_params(), which is built from the constants above; the
+// tuner (see tuning.hpp) evaluates positions with modified copies to find
+// better values, which are then written back into those constants.
+struct EvalParams {
+  ScorePair material[PIECE_TYPE_NB];
+  ScorePair pst[PIECE_TYPE_NB][SQUARE_NB];  // indexed like pst::kMg / pst::kEg
+  ScorePair doubled_pawn;
+  ScorePair isolated_pawn;
+  ScorePair passed_pawn[8];
+  ScorePair mobility[PIECE_TYPE_NB];
+  int mobility_baseline[PIECE_TYPE_NB];
+  ScorePair shield_near;
+  ScorePair shield_far;
+  ScorePair shield_missing;
+  int king_attack_weight[PIECE_TYPE_NB];
+  int king_danger_cap;
+  ScorePair bishop_pair;
+  ScorePair rook_open_file;
+  ScorePair rook_semi_open_file;
+};
+const EvalParams& default_eval_params();
 
 // Full breakdown of one evaluation.
 struct EvalTrace {
@@ -139,5 +162,7 @@ int taper(ScorePair s, int phase);
 Score evaluate(const Position& pos);
 // Same evaluation, also filling in the full breakdown.
 Score evaluate(const Position& pos, EvalTrace& trace);
+// The evaluation with other weights than the built-in ones (for tuning).
+Score evaluate(const Position& pos, EvalTrace& trace, const EvalParams& params);
 
 }  // namespace nega
