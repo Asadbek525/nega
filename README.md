@@ -553,6 +553,21 @@ bot behaves:
 | Resigning | Never; a draw is offered or accepted only after ten moves at exactly 0.00 with at most ten pieces left | Games are played out |
 | Idle time | After fifteen idle minutes, challenges a bot rated within 300 points to a rated game (3+2 to 10+5) | This is how the account gets a rating |
 
+**A game on demand.** Waiting fifteen minutes for the bot to find an opponent is too slow
+when a new version has just been deployed, so one command starts a game at once:
+
+```bash
+python3 tools/lichess_challenge.py                # a bot rated within 100 points, rated 5+3
+python3 tools/lichess_challenge.py --tc 3+2 --casual --open
+python3 tools/lichess_challenge.py --dry-run      # only list who would be asked
+```
+
+It looks through the bots that are online, keeps those with an established rating close to
+NegaBot's at that speed, and challenges them one after another until one accepts
+(withdrawing every challenge that gets no answer). It only starts the game: the moves are
+played by the running bot, and it refuses to send anything unless the account is a BOT
+account, online and free.
+
 **The token.** Lichess identifies the bot by an API token with the `bot:play` scope. It is
 read from the `LICHESS_BOT_TOKEN` environment variable, or from the file
 `~/.config/nega/lichess-token`, and is never written to this repository; a unit test
