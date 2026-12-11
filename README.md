@@ -501,7 +501,7 @@ bot behaves:
 | Moves | No opening book, no tablebases, no online move sources | Every move is the result of Nega's own search |
 | Pondering | Off | Nega does not implement `go ponder` |
 | Resigning | Never; a draw is offered or accepted only after ten moves at exactly 0.00 with at most ten pieces left | Games are played out |
-| Idle time | After five idle minutes, challenges a bot rated within 300 points to a rated game (3+2 to 10+5) | This is how the account gets a rating |
+| Idle time | After fifteen idle minutes, challenges a bot rated within 300 points to a rated game (3+2 to 10+5) | This is how the account gets a rating |
 
 **The token.** Lichess identifies the bot by an API token with the `bot:play` scope. It is
 read from the `LICHESS_BOT_TOKEN` environment variable, or from the file

@@ -64,11 +64,12 @@ pgn_directory: "game_records"    # Inside the lichess-bot checkout.
 pgn_file_grouping: "all"
 
 # When idle, challenge another bot of similar strength. This is what gives the
-# account a rating; Lichess allows a bot 100 games a day against other bots.
+# account a rating. Lichess allows a bot 100 games a day against other bots.
 matchmaking:
   allow_matchmaking: true
   allow_during_games: false
-  challenge_timeout: 5           # Minutes of idleness before sending a challenge.
+  challenge_timeout: 15          # Minutes of idleness before sending a challenge. At 15 or more the
+                                 # bot cannot exceed 100 bot games a day even if every game is short.
   challenge_variant: "standard"
   challenge_initial_time:        # Seconds; one is picked at random.
     - 180

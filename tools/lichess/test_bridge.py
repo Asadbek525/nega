@@ -50,6 +50,8 @@ def test_config_is_valid(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cfg.challenge.variants == ["standard"], "Nega plays standard chess only"
     assert "correspondence" not in cfg.challenge.time_controls
     assert cfg.matchmaking.challenge_variant == "standard"
+    # Lichess allows a bot 100 games a day against other bots.
+    assert cfg.matchmaking.challenge_timeout * 100 >= 24 * 60, "would challenge bots too often"
 
 
 def test_greetings_fit_in_a_chat_message() -> None:
