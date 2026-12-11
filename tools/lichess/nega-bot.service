@@ -20,10 +20,11 @@ TimeoutStopSec=45min
 Restart=always
 RestartSec=30
 # One game at a time: one core for the single-threaded engine, the rest for
-# the Python bridge. Memory: 256 MB of hash plus the bridge's processes.
+# the Python bridge. Memory: the bridge's processes use about 300 MB when
+# idle; a game adds the engine with 256 MB of hash.
 Nice=5
 CPUQuota=150%
-MemoryMax=768M
+MemoryMax=1G
 
 [Install]
 WantedBy=default.target
