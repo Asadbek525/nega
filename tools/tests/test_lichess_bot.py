@@ -1,3 +1,5 @@
+import contextlib
+import io
 import re
 import tempfile
 import unittest
@@ -44,6 +46,33 @@ class RunCommandTest(unittest.TestCase):
         self.assertEqual(lichess_bot.run_command(Path("/bridge"), ["-v"])[-1], "-v")
         self.assertEqual(lichess_bot.run_command(Path("/bridge"), ["--", "-u"])[-1], "-u")
         self.assertNotIn("--", lichess_bot.run_command(Path("/bridge"), ["--", "-u"]))
+
+
+class ParseArgsTest(unittest.TestCase):
+    def test_run_passes_unknown_arguments_to_lichess_bot(self):
+        for argv, expected in [
+            (["run"], []),
+            (["run", "-v"], ["-v"]),
+            (["run", "-u"], ["-u"]),
+            (["run", "--logfile", "bot.log"], ["--logfile", "bot.log"]),
+            (["run", "-v", "--logfile", "bot.log"], ["-v", "--logfile", "bot.log"]),
+        ]:
+            with self.subTest(argv=argv):
+                args = lichess_bot.parse_args(argv)
+                self.assertEqual(args.command, "run")
+                self.assertEqual(args.bridge_args, expected)
+
+    def test_a_separating_double_dash_is_not_passed_on(self):
+        args = lichess_bot.parse_args(["run", "--", "-u"])
+        command = lichess_bot.run_command(Path("/bridge"), args.bridge_args)
+        self.assertEqual(command[-1], "-u")
+        self.assertNotIn("--", command)
+
+    def test_other_commands_reject_unknown_arguments(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            lichess_bot.parse_args(["setup", "--logfile", "bot.log"])
+        self.assertEqual(lichess_bot.parse_args(["setup", "--engine", "v0.3.0"]).engine, "v0.3.0")
+        self.assertTrue(lichess_bot.parse_args(["check", "-v"]).verbose)
 
 
 class PinningTest(unittest.TestCase):

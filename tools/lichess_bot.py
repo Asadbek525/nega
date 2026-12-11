@@ -219,7 +219,9 @@ def cmd_run(args: argparse.Namespace) -> None:
     os.execve(command[0], command, {**os.environ, TOKEN_ENV: token, "PYTHONUNBUFFERED": "1"})
 
 
-def main() -> None:
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    """Arguments that `run` does not know are collected in `bridge_args` for
+    lichess-bot; for the other commands they are an error."""
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
         epilog=f"Configuration: {CONFIG.relative_to(REPO)}",
@@ -239,13 +241,22 @@ def main() -> None:
     check.add_argument("-v", "--verbose", action="store_true", help="show lichess-bot's log")
     check.set_defaults(func=cmd_check)
 
-    run = commands.add_parser("run", help="go online and play (needs a token)")
-    run.add_argument(
-        "bridge_args", nargs=argparse.REMAINDER, help="passed to lichess-bot (e.g. -v, -u)"
+    run = commands.add_parser(
+        "run",
+        help="go online and play (needs a token)",
+        epilog="Any other argument is passed to lichess-bot, e.g. -v, -u or --logfile FILE.",
     )
     run.set_defaults(func=cmd_run)
 
-    args = parser.parse_args()
+    args, unknown = parser.parse_known_args(argv)
+    if unknown and args.command != "run":
+        parser.error(f"unrecognized arguments: {' '.join(unknown)}")
+    args.bridge_args = unknown
+    return args
+
+
+def main() -> None:
+    args = parse_args(sys.argv[1:])
     args.func(args)
 
 
