@@ -20,6 +20,22 @@ constexpr int kNullMinDepth = 3;
 constexpr int kNullBaseReduction = 3;
 constexpr int kNullDepthDivisor = 4;
 
+// Reverse futility pruning: up to this remaining depth, a static evaluation
+// this many centipawns per ply above beta ends the node.
+constexpr int kRfpMaxDepth = 6;
+constexpr int kRfpMargin = 80;
+
+// Futility pruning: up to this remaining depth, quiet moves are skipped if
+// the static evaluation is further below alpha than the margin.
+constexpr int kFutilityMaxDepth = 6;
+constexpr int kFutilityBase = 100;
+constexpr int kFutilityMargin = 90;
+
+// Late-move pruning: up to this remaining depth, only the first
+// kLmpBase + depth^2 moves are searched.
+constexpr int kLmpMaxDepth = 4;
+constexpr int kLmpBase = 4;
+
 // Late-move reductions: minimum remaining depth, and how many moves are
 // always searched at full depth first.
 constexpr int kLmrMinDepth = 3;
@@ -153,6 +169,19 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
 
   const Color us = pos_.side_to_move();
 
+  // The static evaluation steers the pruning decisions below. In check it
+  // means little (the check has to be answered first), so nothing is
+  // pruned on its account there.
+  const Score static_eval = in_check ? -kInfinite : evaluate(pos_);
+  const bool can_prune = !pv_node && !in_check && !is_mate_score(beta);
+
+  // Reverse futility pruning: near the leaves, if the position is already
+  // so far above beta that losing `margin` per remaining ply would not
+  // bring it back down, assume the opponent will avoid it and stop here.
+  if (can_prune && depth <= kRfpMaxDepth && static_eval - kRfpMargin * depth >= beta) {
+    return static_eval;
+  }
+
   // Null-move pruning. Give the opponent a free move and search the result
   // at reduced depth: if we are still at or above beta, the real position
   // (where we do get to move) is almost certainly above beta too, and this
@@ -163,8 +192,8 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
   // endgames without pieces, hence the non-pawn-material condition. The
   // static evaluation test skips positions where a pass has no chance of
   // staying above beta anyway.
-  if (allow_null && !pv_node && !in_check && depth >= kNullMinDepth && !is_mate_score(beta) &&
-      pos_.has_non_pawn_material(us) && evaluate(pos_) >= beta) {
+  if (can_prune && allow_null && depth >= kNullMinDepth && static_eval >= beta &&
+      pos_.has_non_pawn_material(us)) {
     const int reduction = kNullBaseReduction + depth / kNullDepthDivisor;
     pos_.make_null_move();
     const Score score = -negamax(depth - 1 - reduction, ply + 1, -beta, -beta + 1, false);
@@ -195,6 +224,24 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
     }
     ++legal_moves;
     const bool quiet = !m.is_capture() && !m.is_promotion();
+    const bool gives_check = pos_.in_check();
+
+    // Shallow pruning of quiet moves, once at least one move has been
+    // searched and we are not being mated. Checks are never skipped.
+    if (can_prune && quiet && !gives_check && legal_moves > 1 && best > -kMateBound) {
+      // Late-move pruning: with only a few plies left, quiet moves this far
+      // down a well-ordered list practically never turn out best.
+      const bool late = depth <= kLmpMaxDepth && legal_moves > kLmpBase + depth * depth;
+      // Futility pruning: the mirror image of reverse futility. We are so
+      // far below alpha that a quiet move cannot be expected to catch up
+      // in the few plies that remain.
+      const bool futile = depth <= kFutilityMaxDepth &&
+                          static_eval + kFutilityBase + kFutilityMargin * depth <= alpha;
+      if (late || futile) {
+        pos_.unmake_move(m);
+        continue;
+      }
+    }
 
     // Principal variation search. With good move ordering the first move
     // is usually the best one, so it alone gets the full (alpha, beta)
@@ -211,7 +258,7 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
       // escape from or give check are too forcing to reduce.
       int reduction = 0;
       if (depth >= kLmrMinDepth && legal_moves > kLmrFullDepthMoves && quiet && !in_check &&
-          !pos_.in_check()) {
+          !gives_check) {
         reduction = lmr_reduction(depth, legal_moves);
         if (pv_node) --reduction;
         reduction = std::clamp(reduction, 0, depth - 2);
