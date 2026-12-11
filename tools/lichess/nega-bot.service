@@ -1,0 +1,29 @@
+# systemd user unit for NegaBot. Installed by tools/lichess/deploy.sh as
+# ~/.config/systemd/user/nega-bot.service; everything else lives in ~/nega-bot.
+[Unit]
+Description=NegaBot: the Nega chess engine on Lichess
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/nega-bot/lichess-bot
+# LICHESS_BOT_TOKEN=... (chmod 600). Created once by hand, never deployed.
+EnvironmentFile=%h/nega-bot/.env
+Environment=PYTHONPATH=%h/nega-bot/site-packages
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 lichess-bot.py --config %h/nega-bot/config.yml --disable_auto_logging
+# lichess-bot treats SIGINT like Ctrl-C: with quit_after_all_games_finish it
+# plays the current game to the end and then exits. Only the main process is
+# signalled, so the engine is not killed in the middle of that game.
+KillSignal=SIGINT
+KillMode=mixed
+TimeoutStopSec=45min
+Restart=always
+RestartSec=30
+# One game at a time: one core for the single-threaded engine, the rest for
+# the Python bridge. Memory: 256 MB of hash plus the bridge's processes.
+Nice=5
+CPUQuota=150%
+MemoryMax=768M
+
+[Install]
+WantedBy=default.target

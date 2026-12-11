@@ -138,6 +138,32 @@ jobs:
         working-directory: tools
         run: python -m unittest discover -s tests -v
 
+  linux-binary:
+    name: Linux binary
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      # This is the binary that tools/lichess/deploy.sh puts on the bot's server.
+      # Static, so the server needs no compiler and no matching C++ runtime.
+      # x86-64-v2 (SSE4.2, POPCNT) runs on any x86-64 CPU made since about 2009.
+      - name: Build (static, x86-64-v2)
+        run: |
+          cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release -DNEGA_WERROR=ON \
+            -DCMAKE_CXX_FLAGS="-march=x86-64-v2" -DCMAKE_EXE_LINKER_FLAGS="-static"
+          cmake --build build --target nega -j 4
+
+      - name: Check that it is static and counts correctly
+        run: |
+          file build/nega | grep "statically linked"
+          ./build/nega perft 5 | grep "Nodes searched: 4865609"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nega-linux-x86-64-v2
+          path: build/nega
+          if-no-files-found: error
+
   lichess:
     name: Lichess bridge
     runs-on: ubuntu-latest
