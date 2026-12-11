@@ -58,6 +58,8 @@ constexpr int kIirMinDepth = 4;
 // always searched at full depth first.
 constexpr int kLmrMinDepth = 3;
 constexpr int kLmrFullDepthMoves = 3;
+// One ply less (more) reduction per this much positive (negative) history.
+constexpr int kLmrHistoryDivisor = 6000;
 
 // Reduction in plies for the n-th move at a given remaining depth. It grows
 // with both: the later a move comes in a well-ordered list the less likely
@@ -328,6 +330,10 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
           !gives_check) {
         reduction = lmr_reduction(depth, legal_moves);
         if (pv_node) --reduction;
+        // Trust the move-ordering statistics: killers and moves with a
+        // good history are reduced less, moves that keep failing more.
+        if (m == killers_[ply][0] || m == killers_[ply][1]) --reduction;
+        reduction -= history_.get(us, m) / kLmrHistoryDivisor;
         reduction = std::clamp(reduction, 0, depth - 2);
       }
       score = -negamax(depth - 1 - reduction, ply + 1, -alpha - 1, -alpha);
