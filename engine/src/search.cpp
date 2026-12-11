@@ -57,6 +57,13 @@ constexpr int kSeePruneMaxDepth = 6;
 constexpr int kSeeQuietMargin = 50;
 constexpr int kSeeNoisyMargin = 90;
 
+// Singular extensions: minimum remaining depth, how much shallower the TT
+// entry may be, and the margin (centipawns per remaining ply) by which every
+// other move must fall short of the TT move's score.
+constexpr int kSingularMinDepth = 8;
+constexpr int kSingularTTDepthSlack = 3;
+constexpr int kSingularMargin = 2;
+
 // Internal iterative reduction: from this remaining depth on, a node
 // without a transposition-table move is searched one ply shallower.
 constexpr int kIirMinDepth = 4;
@@ -183,6 +190,7 @@ SearchResult Search::iterate(const Position& pos, const SearchLimits& limits,
   int stable_iterations = 0;  // for how many iterations the best move has not changed
   for (int depth = first_depth_; depth <= limits_.depth; ++depth) {
     seldepth_ = 0;
+    root_depth_ = depth;
 
     // Aspiration windows. The score rarely changes much from one iteration
     // to the next, so instead of (-inf, +inf) the root is searched with a
@@ -284,14 +292,25 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
   // score always, a lower bound only if it already reaches beta, an upper
   // bound only if it cannot reach alpha. Not at PV nodes (which include the
   // root), where we need a move and a full line, not just a score.
+  //
+  // In a singular search (see the move loop) one move is excluded: the
+  // result says nothing about the position as a whole, so the table is
+  // neither consulted nor written.
+  const Move excluded = excluded_[ply];
+  const bool singular_search = excluded != Move::none();
   Move tt_move = Move::none();
-  if (const auto e = tt_.probe(pos_.key())) {
+  Score tt_score = 0;
+  int tt_depth = -1;
+  Bound tt_bound = Bound::NONE;
+  if (const auto e = singular_search ? std::nullopt : tt_.probe(pos_.key())) {
     tt_move = e->move;
-    if (!pv_node && e->depth >= depth) {
-      const Score s = score_from_tt(e->score, ply);
-      if (e->bound == Bound::EXACT || (e->bound == Bound::LOWER && s >= beta) ||
-          (e->bound == Bound::UPPER && s <= alpha)) {
-        return s;
+    tt_score = score_from_tt(e->score, ply);
+    tt_depth = e->depth;
+    tt_bound = e->bound;
+    if (!pv_node && tt_depth >= depth) {
+      if (tt_bound == Bound::EXACT || (tt_bound == Bound::LOWER && tt_score >= beta) ||
+          (tt_bound == Bound::UPPER && tt_score <= alpha)) {
+        return tt_score;
       }
     }
   }
@@ -300,7 +319,7 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
   // been searched before (or never produced a good move), so the move
   // ordering here is poor and a deep search would be expensive. Search it
   // one ply shallower: that fills in the TT move for the next iteration.
-  if (depth >= kIirMinDepth && tt_move == Move::none()) --depth;
+  if (depth >= kIirMinDepth && tt_move == Move::none() && !singular_search) --depth;
 
   const Color us = pos_.side_to_move();
 
@@ -320,7 +339,7 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
   // Reverse futility pruning: near the leaves, if the position is already
   // so far above beta that losing `margin` per remaining ply would not
   // bring it back down, assume the opponent will avoid it and stop here.
-  if (can_prune && depth <= kRfpMaxDepth &&
+  if (can_prune && !singular_search && depth <= kRfpMaxDepth &&
       static_eval - kRfpMargin * (depth - int(improving)) >= beta) {
     return static_eval;
   }
@@ -335,8 +354,8 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
   // endgames without pieces, hence the non-pawn-material condition. The
   // static evaluation test skips positions where a pass has no chance of
   // staying above beta anyway.
-  if (can_prune && allow_null && depth >= kNullMinDepth && static_eval >= beta &&
-      pos_.has_non_pawn_material(us)) {
+  if (can_prune && !singular_search && allow_null && depth >= kNullMinDepth &&
+      static_eval >= beta && pos_.has_non_pawn_material(us)) {
     const int reduction = kNullBaseReduction + depth / kNullDepthDivisor +
                           std::min((static_eval - beta) / kNullEvalDivisor, kNullEvalMax);
     continuation_[ply + 2] = nullptr;
@@ -365,6 +384,7 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
   int quiet_count = 0;
 
   for (Move m = picker.next(); m != Move::none(); m = picker.next()) {
+    if (m == excluded) continue;
     const bool quiet = !m.is_capture() && !m.is_promotion();
 
     // SEE pruning: near the leaves, skip moves that simply lose material
@@ -376,6 +396,34 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
         !see_ge(pos_, m, -(quiet ? kSeeQuietMargin : kSeeNoisyMargin) * depth)) {
       continue;
     }
+
+    // Singular extension. The TT says this move is good (a lower bound from
+    // a search nearly as deep as this one). Is it the *only* good move? To
+    // find out, search all the others at half depth against a bar set a
+    // little below the TT score. If none of them clears it, the position
+    // hangs on this one move: a forced recapture, the only defence, the
+    // one move that keeps an attack going. Such a move is searched one ply
+    // deeper, because a mistake in judging it cannot be repaired by any
+    // alternative.
+    int extension = 0;
+    if (m == tt_move && ply > 0 && depth >= kSingularMinDepth &&
+        tt_depth >= depth - kSingularTTDepthSlack &&
+        (tt_bound == Bound::LOWER || tt_bound == Bound::EXACT) && !is_mate_score(tt_score) &&
+        ply < 2 * root_depth_) {
+      const Score singular_beta = tt_score - kSingularMargin * depth;
+      excluded_[ply] = m;
+      const Score s = negamax((depth - 1) / 2, ply, singular_beta - 1, singular_beta, false);
+      excluded_[ply] = Move::none();
+      if (stop_) return 0;
+      if (s < singular_beta) {
+        extension = 1;
+      } else if (!pv_node && singular_beta >= beta) {
+        // Multi-cut: at least two moves (the TT move and the one that just
+        // cleared the bar) reach beta, so this node will fail high anyway.
+        return singular_beta;
+      }
+    }
+    const int new_depth = depth - 1 + extension;
 
     continuation_[ply + 2] = &continuation_history_.after(pos_.piece_on(m.from()), m.to());
     pos_.make_move(m);
@@ -411,7 +459,7 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
     // only if the answer is yes is it searched again with the full window.
     Score score;
     if (legal_moves == 1) {
-      score = -negamax(depth - 1, ply + 1, -beta, -alpha);
+      score = -negamax(new_depth, ply + 1, -beta, -alpha);
     } else {
       // Late-move reductions: quiet moves far down the list are searched
       // less deeply. If one of them beats alpha after all, the reduction
@@ -429,12 +477,12 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
         reduction -= history_.get(us, m) / kLmrHistoryDivisor;
         reduction = std::clamp(reduction, 0, depth - 2);
       }
-      score = -negamax(depth - 1 - reduction, ply + 1, -alpha - 1, -alpha);
+      score = -negamax(new_depth - reduction, ply + 1, -alpha - 1, -alpha);
       if (score > alpha && reduction > 0) {
-        score = -negamax(depth - 1, ply + 1, -alpha - 1, -alpha);
+        score = -negamax(new_depth, ply + 1, -alpha - 1, -alpha);
       }
       if (score > alpha && score < beta) {
-        score = -negamax(depth - 1, ply + 1, -beta, -alpha);
+        score = -negamax(new_depth, ply + 1, -beta, -alpha);
       }
     }
     pos_.unmake_move(m);
@@ -469,12 +517,19 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
 
   // No legal move: checkmate (scored by distance from the root, so the
   // search prefers quicker mates and slower losses) or stalemate.
-  if (legal_moves == 0) return in_check ? -(kMateScore - ply) : kDrawScore;
+  // In a singular search "no move" only means that the excluded move is
+  // the single legal one, which makes it as singular as a move can be.
+  if (legal_moves == 0) {
+    if (singular_search) return alpha;
+    return in_check ? -(kMateScore - ply) : kDrawScore;
+  }
 
-  const Bound bound = best >= beta            ? Bound::LOWER
-                      : best > original_alpha ? Bound::EXACT
-                                              : Bound::UPPER;
-  tt_.store(pos_.key(), best_move, score_to_tt(best, ply), depth, bound);
+  if (!singular_search) {
+    const Bound bound = best >= beta            ? Bound::LOWER
+                        : best > original_alpha ? Bound::EXACT
+                                                : Bound::UPPER;
+    tt_.store(pos_.key(), best_move, score_to_tt(best, ply), depth, bound);
+  }
 
   return best;
 }

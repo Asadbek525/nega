@@ -170,6 +170,9 @@ class Search {
   // helpers' counts while they search, to report the total.
   std::atomic<std::uint64_t> nodes_{0};
   int seldepth_ = 0;
+  int root_depth_ = 0;  // depth of the current iteration
+  // The move left out of a singular search at each ply (usually none).
+  Move excluded_[kMaxPly] = {};
   // Static evaluation of the node at each ply of the current line
   // (-kInfinite where the side to move is in check).
   Score static_eval_[kMaxPly] = {};
