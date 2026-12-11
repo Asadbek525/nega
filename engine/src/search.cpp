@@ -112,6 +112,7 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
   }
 
   Score score = 0;
+  int stable_iterations = 0;  // for how many iterations the best move has not changed
   for (int depth = 1; depth <= limits_.depth; ++depth) {
     seldepth_ = 0;
 
@@ -151,6 +152,7 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
     // were never searched. Keep the last completed iteration instead.
     if (stop_) break;
 
+    stable_iterations = pv_[0][0] == result.best ? stable_iterations + 1 : 0;
     result.best = pv_[0][0];
     result.score = score;
     result.depth = depth;
@@ -167,7 +169,12 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
     if (is_mate_score(score) && kMateScore - std::abs(score) <= depth) break;
 
     // Soft time limit: the next iteration would most likely not finish.
-    if (budget_.limited() && elapsed_ms(start_) >= budget_.soft_ms / 2) break;
+    // Think longer while the best move is still changing, shorter once it
+    // has settled.
+    if (budget_.limited() &&
+        elapsed_ms(start_) >= budget_.soft_ms * stability_percent(stable_iterations) / 200) {
+      break;
+    }
   }
 
   result.nodes = nodes_;

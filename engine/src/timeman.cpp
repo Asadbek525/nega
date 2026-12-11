@@ -30,4 +30,10 @@ TimeBudget compute_time_budget(const ClockState& clock, Color us, std::int64_t o
   return b;
 }
 
+int stability_percent(int stable_iterations) {
+  static constexpr int kPercent[] = {160, 130, 110, 95, 80, 70};
+  constexpr int kLast = int(sizeof(kPercent) / sizeof(kPercent[0])) - 1;
+  return kPercent[std::clamp(stable_iterations, 0, kLast)];
+}
+
 }  // namespace nega

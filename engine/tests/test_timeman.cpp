@@ -71,3 +71,13 @@ TEST_CASE(search_honours_stop_signal_set_before_start) {
   const SearchResult r = search.run(pos, limits, {}, &stop);
   CHECK(r.best != Move::none());  // falls back to a legal move
 }
+
+TEST_CASE(stability_scales_the_soft_limit) {
+  // A best move that has just changed gets more than the nominal time...
+  CHECK(stability_percent(0) > 100);
+  // ...and the longer it has been stable, the less (never increasing).
+  for (int i = 0; i < 20; ++i) CHECK(stability_percent(i + 1) <= stability_percent(i));
+  CHECK(stability_percent(20) < 100);
+  CHECK(stability_percent(20) >= 50);
+  CHECK_EQ(stability_percent(-1), stability_percent(0));
+}
