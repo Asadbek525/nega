@@ -19,11 +19,13 @@ KillMode=mixed
 TimeoutStopSec=45min
 Restart=always
 RestartSec=30
-# One game at a time: one core for the single-threaded engine, the rest for
-# the Python bridge. Memory: the bridge's processes use about 300 MB when
-# idle; a game adds the engine with 256 MB of hash.
+# One game at a time: one core for each of the engine's four search threads
+# (config.yml, Threads), the rest for the Python bridge. Nice keeps the bot
+# from getting in the way of anything else on the machine. Memory: the
+# bridge's processes use about 300 MB when idle; a game adds the engine
+# with 256 MB of hash.
 Nice=5
-CPUQuota=150%
+CPUQuota=450%
 MemoryMax=1G
 
 [Install]

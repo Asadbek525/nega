@@ -88,6 +88,15 @@ class ConfigFileTest(unittest.TestCase):
         self.assertEqual(tokens, ['""'])
         self.assertNotIn("lip_", text)  # the prefix of every Lichess personal token
 
+    def test_the_service_grants_a_core_per_search_thread(self):
+        # CPUQuota below 100 % per thread would throttle the search without
+        # any visible error; the bot would just play weaker.
+        config = lichess_bot.CONFIG.read_text()
+        service = (lichess_bot.CONFIG.parent / "nega-bot.service").read_text()
+        threads = int(re.search(r"^\s+Threads:\s*(\d+)", config, flags=re.MULTILINE).group(1))
+        quota = int(re.search(r"^CPUQuota=(\d+)%$", service, flags=re.MULTILINE).group(1))
+        self.assertGreaterEqual(quota, 100 * threads)
+
 
 if __name__ == "__main__":
     unittest.main()

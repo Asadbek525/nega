@@ -16,7 +16,8 @@ engine:
   ponder: true                   # Think on the opponent's time (`go ponder` / `ponderhit`).
 
   uci_options:
-    Hash: 256                    # MB. Nega is single-threaded, so one game uses one core and this much memory.
+    Hash: 256                    # MB, shared by all search threads.
+    Threads: 4                   # Search threads (lazy SMP). Keep CPUQuota in nega-bot.service in step.
     Move Overhead: 100           # ms the engine keeps in reserve on every move.
 
   draw_or_resign:
