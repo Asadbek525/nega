@@ -43,6 +43,10 @@ constexpr int kAspirationDelta = 25;
 // Once the window has been widened beyond this, search without one.
 constexpr int kAspirationGiveUp = 1000;
 
+// Internal iterative reduction: from this remaining depth on, a node
+// without a transposition-table move is searched one ply shallower.
+constexpr int kIirMinDepth = 4;
+
 // Late-move reductions: minimum remaining depth, and how many moves are
 // always searched at full depth first.
 constexpr int kLmrMinDepth = 3;
@@ -205,6 +209,12 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
       }
     }
   }
+
+  // Internal iterative reduction. No TT move means this position has not
+  // been searched before (or never produced a good move), so the move
+  // ordering here is poor and a deep search would be expensive. Search it
+  // one ply shallower: that fills in the TT move for the next iteration.
+  if (depth >= kIirMinDepth && tt_move == Move::none()) --depth;
 
   const Color us = pos_.side_to_move();
 
