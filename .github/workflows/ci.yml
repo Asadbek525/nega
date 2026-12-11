@@ -134,9 +134,25 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Unit tests (match statistics, PGN parsing)
+      - name: Unit tests (match statistics, PGN parsing, Lichess launcher)
         working-directory: tools
         run: python -m unittest discover -s tests -v
+
+  lichess:
+    name: Lichess bridge
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up lichess-bot (pinned commit) with the engine
+        run: python tools/lichess_bot.py setup
+
+      - name: Play a whole game against a mocked lichess.org
+        run: python tools/lichess_bot.py check --verbose
 
   format:
     name: clang-format
