@@ -7,6 +7,7 @@
 
 #include "movegen.hpp"
 #include "movepick.hpp"
+#include "see.hpp"
 
 namespace nega {
 
@@ -42,6 +43,12 @@ constexpr int kAspirationMinDepth = 5;
 constexpr int kAspirationDelta = 25;
 // Once the window has been widened beyond this, search without one.
 constexpr int kAspirationGiveUp = 1000;
+
+// SEE pruning: up to this remaining depth, moves that lose more than the
+// margin (centipawns per remaining ply) in the exchange are skipped.
+constexpr int kSeePruneMaxDepth = 6;
+constexpr int kSeeQuietMargin = 50;
+constexpr int kSeeNoisyMargin = 90;
 
 // Internal iterative reduction: from this remaining depth on, a node
 // without a transposition-table move is searched one ply shallower.
@@ -266,13 +273,24 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
   int quiet_count = 0;
 
   for (Move m = picker.next(); m != Move::none(); m = picker.next()) {
+    const bool quiet = !m.is_capture() && !m.is_promotion();
+
+    // SEE pruning: near the leaves, skip moves that simply lose material
+    // on the square they go to (a piece put en prise, a capture that is
+    // recaptured at a loss). The deeper the remaining search, the more
+    // material a move may give up and still be looked at: sacrifices need
+    // depth to pay off.
+    if (can_prune && depth <= kSeePruneMaxDepth && best > -kMateBound &&
+        !see_ge(pos_, m, -(quiet ? kSeeQuietMargin : kSeeNoisyMargin) * depth)) {
+      continue;
+    }
+
     pos_.make_move(m);
     if (last_move_was_illegal(pos_)) {
       pos_.unmake_move(m);
       continue;
     }
     ++legal_moves;
-    const bool quiet = !m.is_capture() && !m.is_promotion();
     const bool gives_check = pos_.in_check();
 
     // Shallow pruning of quiet moves, once at least one move has been
