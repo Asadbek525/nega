@@ -228,3 +228,72 @@ TEST_CASE(quiescence_refuses_losing_exchange) {
   const SearchResult r = search_fen("4k3/8/4p3/3n4/8/8/8/3QK3 w - - 0 1", 1);
   CHECK(r.best.to_uci() != std::string("d1d5"));
 }
+
+TEST_CASE(threads_setting_is_clamped) {
+  Search search;
+  CHECK_EQ(search.threads(), 1);
+  search.set_threads(4);
+  CHECK_EQ(search.threads(), 4);
+  search.set_threads(0);
+  CHECK_EQ(search.threads(), 1);
+  search.set_threads(100000);
+  CHECK_EQ(search.threads(), Search::kMaxThreads);
+}
+
+TEST_CASE(multithreaded_search_finds_the_same_mates) {
+  // Helpers and the main thread share one table; whatever the helpers
+  // write there, the main thread must still report a correct mate score
+  // and a legal line that delivers it.
+  struct Case {
+    const char* fen;
+    int mate;
+  };
+  const Case cases[] = {
+      {"r1b2k1r/ppp1bppp/8/1B1Q4/5q2/2P5/PPP2PPP/R3R1K1 w - - 1 1", 2},
+      {"r5rk/5p1p/5R2/4B3/8/8/7P/7K w - - 0 1", 3},
+      {"r1bk3r/pppq1ppp/5n2/4N1N1/2Bp4/Bn6/P4PPP/4R1K1 w - - 1 1", 4},
+      {"k7/8/1K6/8/8/8/8/7R b - - 0 1", -1},
+  };
+  Search search;
+  search.set_threads(4);
+  for (const Case& c : cases) {
+    Position pos;
+    CHECK(pos.set_fen(c.fen));
+    search.clear();
+    SearchLimits limits;
+    limits.depth = 2 * std::abs(c.mate) + 4;
+    const SearchResult r = search.run(pos, limits);
+    CHECK_EQ(mate_in_moves(r.score), c.mate);
+    CHECK(!r.pv.empty() && r.pv.front() == r.best);
+    for (Move m : r.pv) {
+      MoveList legal;
+      generate_legal(pos, legal);
+      CHECK(legal.contains(m));
+      pos.make_move(m);
+    }
+  }
+}
+
+TEST_CASE(multithreaded_search_counts_every_threads_nodes) {
+  Position pos;
+  SearchLimits limits;
+  limits.depth = 8;
+
+  Search one;
+  const SearchResult single = one.run(pos, limits);
+
+  Search four;
+  four.set_threads(4);
+  const SearchResult multi = four.run(pos, limits);
+  MoveList legal;
+  generate_legal(pos, legal);
+  CHECK(legal.contains(multi.best));
+  CHECK_EQ(multi.depth, 8);
+  // The helpers' nodes are part of the total.
+  CHECK(multi.nodes > single.nodes);
+
+  // Going back to one thread gives the single-threaded search again.
+  four.set_threads(1);
+  four.clear();
+  CHECK_EQ(four.run(pos, limits).nodes, single.nodes);
+}

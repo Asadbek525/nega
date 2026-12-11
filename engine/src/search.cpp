@@ -4,6 +4,9 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#ifndef __EMSCRIPTEN__
+#include <thread>
+#endif
 
 #include "movegen.hpp"
 #include "movepick.hpp"
@@ -85,8 +88,70 @@ std::int64_t elapsed_ms(Clock::time_point start) {
 
 }  // namespace
 
+Search::Search() : owned_tt_(std::make_unique<TranspositionTable>()), tt_(*owned_tt_) {}
+
+Search::Search(TranspositionTable& shared) : tt_(shared) {}
+
+Search::~Search() = default;
+
+void Search::clear() {
+  if (owned_tt_) tt_.clear();
+  history_.clear();
+  continuation_history_.clear();
+  for (auto& helper : helpers_) helper->clear();
+}
+
+void Search::set_threads(int threads) {
+#ifdef __EMSCRIPTEN__
+  threads = 1;  // the WebAssembly build has no threads
+#endif
+  const std::size_t wanted = std::size_t(std::clamp(threads, 1, kMaxThreads)) - 1;
+  while (helpers_.size() > wanted) helpers_.pop_back();
+  while (helpers_.size() < wanted) {
+    helpers_.emplace_back(new Search(tt_));
+    // Odd and even helpers start one ply apart, so that from the first
+    // iteration on the threads are not all doing exactly the same work.
+    helpers_.back()->first_depth_ = 1 + int(helpers_.size() % 2);
+  }
+}
+
+std::uint64_t Search::total_nodes() const {
+  std::uint64_t total = nodes_.load(std::memory_order_relaxed);
+  for (const auto& helper : helpers_) total += helper->total_nodes();
+  return total;
+}
+
 SearchResult Search::run(const Position& pos, const SearchLimits& limits, const Reporter& report,
                          const std::atomic<bool>* stop_signal) {
+  tt_.new_search();
+
+#ifndef __EMSCRIPTEN__
+  // Helpers search without limits of their own until the main thread is
+  // done; only the main thread watches the clock and reports.
+  stop_helpers_.store(false);
+  SearchLimits helper_limits;
+  helper_limits.infinite = true;
+  std::vector<std::thread> threads;
+  threads.reserve(helpers_.size());
+  for (auto& helper : helpers_) {
+    threads.emplace_back([this, &pos, &helper_limits, h = helper.get()] {
+      h->iterate(pos, helper_limits, {}, &stop_helpers_);
+    });
+  }
+#endif
+
+  SearchResult result = iterate(pos, limits, report, stop_signal);
+
+#ifndef __EMSCRIPTEN__
+  stop_helpers_.store(true);
+  for (auto& t : threads) t.join();
+#endif
+  result.nodes = total_nodes();
+  return result;
+}
+
+SearchResult Search::iterate(const Position& pos, const SearchLimits& limits,
+                             const Reporter& report, const std::atomic<bool>* stop_signal) {
   start_ = Clock::now();
   pos_ = pos;
   limits_ = limits;
@@ -95,8 +160,7 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
   budget_ = limits.infinite
                 ? TimeBudget{}
                 : compute_time_budget(limits.clock, pos.side_to_move(), limits.move_overhead_ms);
-  nodes_ = 0;
-  tt_.new_search();
+  nodes_.store(0, std::memory_order_relaxed);
   history_.age();
   for (auto& k : killers_) k[0] = k[1] = Move::none();
 
@@ -113,7 +177,7 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
 
   Score score = 0;
   int stable_iterations = 0;  // for how many iterations the best move has not changed
-  for (int depth = 1; depth <= limits_.depth; ++depth) {
+  for (int depth = first_depth_; depth <= limits_.depth; ++depth) {
     seldepth_ = 0;
 
     // Aspiration windows. The score rarely changes much from one iteration
@@ -159,7 +223,8 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
     result.pv.assign(pv_[0], pv_[0] + pv_length_[0]);
 
     if (report) {
-      report({depth, seldepth_, score, nodes_, elapsed_ms(start_), result.pv, tt_.hashfull()});
+      report(
+          {depth, seldepth_, score, total_nodes(), elapsed_ms(start_), result.pv, tt_.hashfull()});
     }
 
     if (limits_.infinite || pondering()) continue;
@@ -177,17 +242,18 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
     }
   }
 
-  result.nodes = nodes_;
+  result.nodes = nodes_.load(std::memory_order_relaxed);
   return result;
 }
 
 Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_null) {
   pv_length_[ply] = 0;
 
-  if ((nodes_ & 2047) == 0) check_limits();
+  const std::uint64_t nodes = nodes_.load(std::memory_order_relaxed);
+  if ((nodes & 2047) == 0) check_limits();
   if (stop_) return 0;
 
-  ++nodes_;
+  nodes_.store(nodes + 1, std::memory_order_relaxed);
   if (ply > seldepth_) seldepth_ = ply;
 
   // Check extension: a check leaves only a handful of replies, so looking
@@ -406,10 +472,11 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
 Score Search::quiescence(int ply, Score alpha, Score beta) {
   pv_length_[ply] = 0;
 
-  if ((nodes_ & 2047) == 0) check_limits();
+  const std::uint64_t nodes = nodes_.load(std::memory_order_relaxed);
+  if ((nodes & 2047) == 0) check_limits();
   if (stop_) return 0;
 
-  ++nodes_;
+  nodes_.store(nodes + 1, std::memory_order_relaxed);
   if (ply > seldepth_) seldepth_ = ply;
 
   // In check, "doing nothing" is not an option: every evasion is searched
@@ -502,7 +569,7 @@ bool Search::has_legal_move() {
 
 void Search::check_limits() {
   if ((stop_signal_ && stop_signal_->load(std::memory_order_relaxed)) ||
-      (limits_.nodes && nodes_ >= limits_.nodes) ||
+      (limits_.nodes && nodes_.load(std::memory_order_relaxed) >= limits_.nodes) ||
       (budget_.limited() && !pondering() && elapsed_ms(start_) >= budget_.hard_ms)) {
     stop_ = true;
   }

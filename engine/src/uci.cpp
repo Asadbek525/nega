@@ -105,6 +105,7 @@ void UciEngine::cmd_uci() {
   send("option name Hash type spin default " + std::to_string(TranspositionTable::kDefaultMb) +
        " min " + std::to_string(kMinHashMb) + " max " + std::to_string(kMaxHashMb));
   send("option name Clear Hash type button");
+  send("option name Threads type spin default 1 min 1 max " + std::to_string(Search::kMaxThreads));
   send("option name Move Overhead type spin default 30 min 0 max " +
        std::to_string(kMaxMoveOverheadMs));
   // Announces that "go ponder" is understood; the GUI decides whether to
@@ -126,6 +127,8 @@ void UciEngine::cmd_setoption(std::istringstream& args) {
       search_.set_hash_size(std::size_t(std::clamp(std::stoi(value), kMinHashMb, kMaxHashMb)));
     } else if (name == "clear hash") {
       search_.clear();
+    } else if (name == "threads") {
+      search_.set_threads(std::stoi(value));
     } else if (name == "move overhead") {
       move_overhead_ms_ = std::clamp(std::stoi(value), 0, kMaxMoveOverheadMs);
     } else if (name == "ponder") {

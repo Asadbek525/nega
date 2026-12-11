@@ -106,6 +106,19 @@ TEST_CASE(uci_go_infinite_waits_for_stop) {
   CHECK(out.any_starts_with("bestmove a1a8"));
 }
 
+TEST_CASE(uci_threads_option) {
+  Capture out;
+  UciEngine engine(out.sink());
+  engine.handle("uci");
+  CHECK(out.any_starts_with("option name Threads type spin default 1 min 1"));
+  engine.handle("setoption name Threads value 3");
+  CHECK(!out.any_contains("unknown option"));
+  engine.handle("position startpos");
+  engine.handle("go depth 6");
+  engine.wait_for_search();
+  CHECK(out.last().rfind("bestmove ", 0) == 0);
+}
+
 TEST_CASE(uci_announces_ponder_support) {
   Capture out;
   UciEngine engine(out.sink());

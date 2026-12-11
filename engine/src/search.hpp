@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "eval.hpp"
@@ -100,6 +101,13 @@ class Search {
  public:
   using Reporter = std::function<void(const SearchReport&)>;
 
+  static constexpr int kMaxThreads = 64;
+
+  Search();
+  ~Search();
+  Search(const Search&) = delete;
+  Search& operator=(const Search&) = delete;
+
   // Searches `pos` (copied) until a limit is reached or `stop_signal`
   // becomes true. The signal is owned by the caller (the UCI thread sets it
   // on "stop"), so a stop that arrives before the search has even started
@@ -109,11 +117,17 @@ class Search {
 
   // UCI "setoption name Hash" and "ucinewgame".
   void set_hash_size(std::size_t mb) { tt_.resize(mb); }
-  void clear() {
-    tt_.clear();
-    history_.clear();
-    continuation_history_.clear();
-  }
+  void clear();
+
+  // UCI "setoption name Threads". With more than one thread the search is
+  // a "lazy SMP" search: every extra thread runs the same iterative
+  // deepening on the same position, and the only thing the threads share
+  // is the transposition table. They do not split the work explicitly;
+  // through the table each one profits from what the others have already
+  // found, and since no two of them visit the tree in quite the same order
+  // they end up covering more of it. Always 1 in the WebAssembly build.
+  void set_threads(int threads);
+  int threads() const { return 1 + int(helpers_.size()); }
 
   const TranspositionTable& tt() const { return tt_; }
 
@@ -128,14 +142,33 @@ class Search {
   bool pondering() const;
   void update_pv(int ply, Move m);
 
-  TranspositionTable tt_;
+  // A helper thread's searcher: shares the main searcher's table.
+  explicit Search(TranspositionTable& shared);
+
+  // One thread's iterative-deepening loop.
+  SearchResult iterate(const Position& pos, const SearchLimits& limits, const Reporter& report,
+                       const std::atomic<bool>* stop_signal);
+  // Nodes searched by this thread and its helpers.
+  std::uint64_t total_nodes() const;
+
+  // The main searcher owns the table; helpers hold a reference to it.
+  std::unique_ptr<TranspositionTable> owned_tt_;
+  TranspositionTable& tt_;
+  // Helper searchers, one per extra thread (main searcher only). The main
+  // searcher sets `stop_helpers_` once its own search is over.
+  std::vector<std::unique_ptr<Search>> helpers_;
+  std::atomic<bool> stop_helpers_{false};
+  int first_depth_ = 1;  // helpers start at different depths
+
   Position pos_;
   SearchLimits limits_;
   const std::atomic<bool>* stop_signal_ = nullptr;
   bool stop_ = false;
   TimeBudget budget_;
   std::chrono::steady_clock::time_point start_;
-  std::uint64_t nodes_ = 0;
+  // Written by this thread only; atomic because the main thread reads the
+  // helpers' counts while they search, to report the total.
+  std::atomic<std::uint64_t> nodes_{0};
   int seldepth_ = 0;
 
   // Move-ordering state (see movepick.hpp).
