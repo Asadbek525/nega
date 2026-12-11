@@ -1,6 +1,9 @@
 #include "search.hpp"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
 
 #include "movegen.hpp"
 #include "movepick.hpp"
@@ -16,6 +19,29 @@ using Clock = std::chrono::steady_clock;
 constexpr int kNullMinDepth = 3;
 constexpr int kNullBaseReduction = 3;
 constexpr int kNullDepthDivisor = 4;
+
+// Late-move reductions: minimum remaining depth, and how many moves are
+// always searched at full depth first.
+constexpr int kLmrMinDepth = 3;
+constexpr int kLmrFullDepthMoves = 3;
+
+// Reduction in plies for the n-th move at a given remaining depth. It grows
+// with both: the later a move comes in a well-ordered list the less likely
+// it is to matter, and at high depth there is more to save.
+using LmrTable = std::array<std::array<std::int8_t, 64>, 64>;
+const LmrTable kLmrTable = [] {
+  LmrTable t{};
+  for (int depth = 1; depth < 64; ++depth) {
+    for (int n = 1; n < 64; ++n) {
+      t[depth][n] = std::int8_t(0.75 + std::log(depth) * std::log(n) / 2.25);
+    }
+  }
+  return t;
+}();
+
+int lmr_reduction(int depth, int move_number) {
+  return kLmrTable[std::min(depth, 63)][std::min(move_number, 63)];
+}
 
 std::int64_t elapsed_ms(Clock::time_point start) {
   return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
@@ -96,15 +122,21 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
   if (is_draw(ply, in_check)) return kDrawScore;
   if (ply >= kMaxPly - 1) return evaluate(pos_);
 
+  // A "PV node" is searched with an open window: its exact score is wanted.
+  // Everywhere else the window is (alpha, alpha + 1) and the only question
+  // is "above or below?" (see the move loop), which allows pruning that
+  // would be too risky on the principal variation itself.
+  const bool pv_node = beta - alpha > 1;
+
   // Transposition table lookup. A stored result from an equal or deeper
   // search can end this node right away, if its bound allows: an exact
   // score always, a lower bound only if it already reaches beta, an upper
-  // bound only if it cannot reach alpha. Not at the root, where we need a
-  // move and a PV, not just a score.
+  // bound only if it cannot reach alpha. Not at PV nodes (which include the
+  // root), where we need a move and a full line, not just a score.
   Move tt_move = Move::none();
   if (const TTEntry* e = tt_.probe(pos_.key())) {
     tt_move = e->move;
-    if (ply > 0 && e->depth >= depth) {
+    if (!pv_node && e->depth >= depth) {
       const Score s = score_from_tt(e->score, ply);
       if (e->bound == Bound::EXACT || (e->bound == Bound::LOWER && s >= beta) ||
           (e->bound == Bound::UPPER && s <= alpha)) {
@@ -125,7 +157,7 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
   // endgames without pieces, hence the non-pawn-material condition. The
   // static evaluation test skips positions where a pass has no chance of
   // staying above beta anyway.
-  if (allow_null && !in_check && ply > 0 && depth >= kNullMinDepth && !is_mate_score(beta) &&
+  if (allow_null && !pv_node && !in_check && depth >= kNullMinDepth && !is_mate_score(beta) &&
       pos_.has_non_pawn_material(us) && evaluate(pos_) >= beta) {
     const int reduction = kNullBaseReduction + depth / kNullDepthDivisor;
     pos_.make_null_move();
@@ -156,12 +188,40 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
       continue;
     }
     ++legal_moves;
-    const Score score = -negamax(depth - 1, ply + 1, -beta, -alpha);
+    const bool quiet = !m.is_capture() && !m.is_promotion();
+
+    // Principal variation search. With good move ordering the first move
+    // is usually the best one, so it alone gets the full (alpha, beta)
+    // window. Every later move is first asked the cheaper question "can
+    // you beat alpha at all?" with the empty window (alpha, alpha + 1);
+    // only if the answer is yes is it searched again with the full window.
+    Score score;
+    if (legal_moves == 1) {
+      score = -negamax(depth - 1, ply + 1, -beta, -alpha);
+    } else {
+      // Late-move reductions: quiet moves far down the list are searched
+      // less deeply. If one of them beats alpha after all, the reduction
+      // was a mistake and it is searched again at full depth. Moves that
+      // escape from or give check are too forcing to reduce.
+      int reduction = 0;
+      if (depth >= kLmrMinDepth && legal_moves > kLmrFullDepthMoves && quiet && !in_check &&
+          !pos_.in_check()) {
+        reduction = lmr_reduction(depth, legal_moves);
+        if (pv_node) --reduction;
+        reduction = std::clamp(reduction, 0, depth - 2);
+      }
+      score = -negamax(depth - 1 - reduction, ply + 1, -alpha - 1, -alpha);
+      if (score > alpha && reduction > 0) {
+        score = -negamax(depth - 1, ply + 1, -alpha - 1, -alpha);
+      }
+      if (score > alpha && score < beta) {
+        score = -negamax(depth - 1, ply + 1, -beta, -alpha);
+      }
+    }
     pos_.unmake_move(m);
 
     if (stop_) return 0;
 
-    const bool quiet = !m.is_capture() && !m.is_promotion();
     if (score > best) {
       best = score;
       if (score > alpha) {
