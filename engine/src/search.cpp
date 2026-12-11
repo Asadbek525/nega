@@ -36,6 +36,13 @@ constexpr int kFutilityMargin = 90;
 constexpr int kLmpMaxDepth = 4;
 constexpr int kLmpBase = 4;
 
+// Aspiration windows: from this depth on, the root is searched with a
+// window of +-kAspirationDelta around the previous iteration's score.
+constexpr int kAspirationMinDepth = 5;
+constexpr int kAspirationDelta = 25;
+// Once the window has been widened beyond this, search without one.
+constexpr int kAspirationGiveUp = 1000;
+
 // Late-move reductions: minimum remaining depth, and how many moves are
 // always searched at full depth first.
 constexpr int kLmrMinDepth = 3;
@@ -91,9 +98,41 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
     result.best = *legal.begin();
   }
 
+  Score score = 0;
   for (int depth = 1; depth <= limits_.depth; ++depth) {
     seldepth_ = 0;
-    const Score score = negamax(depth, 0, -kInfinite, kInfinite);
+
+    // Aspiration windows. The score rarely changes much from one iteration
+    // to the next, so instead of (-inf, +inf) the root is searched with a
+    // narrow window around the previous score: more cutoffs, fewer nodes.
+    // If the true score lies outside ("fail low" / "fail high") the result
+    // is only a bound, and the search is repeated with that side of the
+    // window pushed out, further each time.
+    Score alpha = -kInfinite;
+    Score beta = kInfinite;
+    int delta = kAspirationDelta;
+    if (depth >= kAspirationMinDepth && !is_mate_score(score)) {
+      alpha = score - delta;
+      beta = score + delta;
+    }
+    while (true) {
+      score = negamax(depth, 0, alpha, beta);
+      if (stop_) break;
+      if (score <= alpha) {
+        // Pull beta in as well: the fail low makes a fail high unlikely.
+        beta = (alpha + beta) / 2;
+        alpha = std::max(score - delta, -kInfinite);
+      } else if (score >= beta) {
+        beta = std::min(score + delta, kInfinite);
+      } else {
+        break;
+      }
+      delta *= 2;
+      if (delta > kAspirationGiveUp) {
+        alpha = -kInfinite;
+        beta = kInfinite;
+      }
+    }
 
     // An interrupted iteration's result is unreliable: its remaining moves
     // were never searched. Keep the last completed iteration instead.

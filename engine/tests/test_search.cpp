@@ -60,6 +60,18 @@ TEST_CASE(check_extension_sees_through_forcing_lines) {
   CHECK_EQ(mate_in_moves(r.score), 2);
 }
 
+TEST_CASE(aspiration_window_survives_a_score_jump) {
+  // The first iterations see a quiet, roughly level position; around depth
+  // 6 the mate in four appears and the score leaves every narrow window
+  // around the previous one. The root search must widen and still come
+  // back with an exact score and a complete line.
+  const SearchResult r = search_fen("r1bk3r/pppq1ppp/5n2/4N1N1/2Bp4/Bn6/P4PPP/4R1K1 w - - 1 1", 10);
+  CHECK_EQ(mate_in_moves(r.score), 4);
+  CHECK(!r.pv.empty());
+  CHECK(r.pv.front() == r.best);
+  CHECK_EQ(int(r.pv.size()), 7);  // four white moves, three black replies
+}
+
 TEST_CASE(search_reports_being_mated) {
   // Black's only move is Kb8, then Rh8 is mate.
   const SearchResult r = search_fen("k7/8/1K6/8/8/8/8/7R b - - 0 1", 4);
