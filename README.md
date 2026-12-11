@@ -28,9 +28,15 @@ the BOT account **NegaBot**.
 - Fully legal move generation: castling, en passant, promotions, pins, checks
 - Make/unmake with an undo stack and incremental Zobrist hashing
 - Perft and `divide` from the command line; verified against 28 reference positions
-- Negamax alpha-beta search with iterative deepening and quiescence search
-- Transposition table, move ordering (TT move, MVV-LVA, killers, history)
-- Time management for all common UCI time controls
+- Negamax alpha-beta search with iterative deepening, principal variation search,
+  aspiration windows and quiescence search
+- Selectivity: null-move pruning, late-move reductions, futility and late-move pruning,
+  check extensions, static exchange evaluation; each one measured with an SPRT
+- Transposition table, move ordering (TT move, MVV-LVA, killers, history, continuation
+  history)
+- Multi-threaded search (lazy SMP) on a lock-free transposition table
+- Time management for all common UCI time controls; pondering (thinking on the
+  opponent's time)
 - UCI protocol: works with chess GUIs (Cute Chess, Arena, …) and match runners
 - Draw detection: threefold repetition, fifty-move rule, insufficient material
 - Tapered hand-crafted evaluation: material, piece-square tables, pawn structure,
@@ -139,16 +145,53 @@ positions it reaches.
 | **Iterative deepening** | Search depth 1, 2, 3, … until time runs out; play the move from the last *completed* iteration. Earlier iterations fill the TT and the move-ordering tables, so the total cost is barely more than the final iteration alone. |
 | **Quiescence search** | At the nominal depth, keep searching captures and queen promotions until the position is quiet, with "stand pat" (the static score) as a lower bound. This removes the *horizon effect* (e.g. grabbing a defended pawn with the queen because the recapture lies one ply too deep). |
 | **Transposition table** | 16-byte entries (full 64-bit key, best move, score, depth, bound, generation) in a power-of-two table; default 16 MB (`Hash` option). Mate scores are stored relative to the node, so mate distances stay correct when a position is reached via a different path. |
-| **Move ordering** | TT move → captures by MVV-LVA → two killer moves per ply → quiet moves by history score → under-promotions. Picked lazily (one selection-sort step at a time). |
+| **Move ordering** | TT move → captures that do not lose material, by MVV-LVA → two killer moves per ply → quiet moves by history score → losing captures → under-promotions. Picked lazily (one selection-sort step at a time). A quiet move's history score has three parts: how often it caused a cutoff anywhere in the tree, how often as the reply to the opponent's last move, and how often as the follow-up to our own move before that (*continuation history*). |
 | **Mate and draw scores** | Mate found *n* plies from the root scores `31000 − n`, so shorter mates are preferred and reported as UCI `score mate N`. Repetitions, the fifty-move rule and insufficient material score 0. |
-| **Time management** | From the clock: a *soft* limit (`remaining / movestogo + ¾ increment`, assuming 30 moves in sudden death), after half of which no new iteration starts, and a *hard* limit (3× soft, at most half the clock) that aborts the search mid-iteration. |
+| **Time management** | From the clock: a *soft* limit (`remaining / movestogo + ¾ increment`, assuming 30 moves in sudden death), after half of which no new iteration starts, and a *hard* limit (3× soft, at most half the clock) that aborts the search mid-iteration. The soft limit is stretched to 160 % while the best move keeps changing and shrinks to 70 % once it has been the same for five iterations. |
+| **Pondering** | After `go ponder` the engine searches the position it expects after the opponent's reply, ignoring the clock. On `ponderhit` the limits apply, counted from the start of that search: time spent on a correctly predicted reply is time saved. |
 
 Move ordering matters enormously: before MVV-LVA, quiescence search alone needed 16.2M
 nodes to finish depth 1 in the "Kiwipete" test position; with it, 2,324.
 
-Pruning techniques such as null-move pruning, late-move reductions and PVS are deliberately
-left out for now: milestone 4 adds an SPRT testing framework, and each technique will be
-added and measured (Elo gain with error bars) one at a time.
+### Selectivity: searching less to see more
+
+A plain alpha-beta search looks at every move to the same depth. Strong engines do not:
+they spend their nodes on the moves that matter and cut the rest short. Every technique
+below trades a small risk of missing something for a large gain in depth.
+
+| Technique | What it does |
+|---|---|
+| **Principal variation search** | The first move of a node gets the full `(alpha, beta)` window. Every later move is first asked only "can you beat alpha?" with the empty window `(alpha, alpha + 1)`, which is much cheaper to answer, and searched again with the full window only if the answer is yes. Nodes searched with an empty window are *non-PV nodes*; the riskier pruning below is limited to them. |
+| **Aspiration windows** | From depth 5 the root itself starts with a window of ±25 cp around the previous iteration's score. If the score falls outside, the search is repeated with that side of the window doubled. |
+| **Null-move pruning** | "If I could pass and still be above beta, my position is good enough": the opponent gets a free move and the result is searched `3 + depth/4` plies shallower. Still ≥ beta → cut the node. Skipped in check, right after another null move, and without pieces (in pawn endgames passing really can be the best "move": zugzwang). |
+| **Late-move reductions** | Quiet moves after the third are searched `0.75 + ln(depth) · ln(move number) / 2.25` plies shallower, one less at PV nodes and for killer moves, adjusted by the move's history score. A reduced move that beats alpha anyway is searched again at full depth. |
+| **Reverse futility pruning** | At depth ≤ 6: static evaluation ≥ beta + 80 cp per remaining ply → return it. |
+| **Futility pruning** | At depth ≤ 6: quiet moves are skipped while static evaluation + 100 + 90 cp per ply is still below alpha. |
+| **Late-move pruning** | At depth ≤ 4 only the first `4 + depth²` moves are searched. |
+| **Check extension** | A position in check is searched one ply deeper: there are few replies, and forcing lines are where tactics hide. |
+| **Static exchange evaluation** | `see_ge(move, threshold)` plays out the captures on one square (least valuable attacker first, x-ray attackers joining in) without searching. Used to order losing captures behind quiet moves, to skip them in quiescence, and at depth ≤ 6 to skip moves that lose more than 50 cp (quiet) or 90 cp (captures) per remaining ply. |
+| **Internal iterative reduction** | A node at depth ≥ 4 with no TT move is searched one ply shallower: its move ordering is poor, and the shallower search fills in the TT move for the next iteration. |
+| **TT in quiescence** | Quiescence positions are stored and probed too; any stored result is at least as deep as a quiescence search. |
+
+No move that gives check is ever skipped by futility or late-move pruning, and nothing is
+pruned while the side to move is being mated. The mate suite (forced mates up to four moves,
+which must be found at the exact distance) runs with all of it switched on.
+
+### Several threads: lazy SMP
+
+With `Threads` above 1, every extra thread runs the same iterative deepening on its own
+copy of the position, with its own killer and history tables. The threads do not divide
+the tree between them. The only thing they share is the transposition table: each one
+finds there what the others have already worked out, and because no two threads visit the
+tree in quite the same order (half of them also start one ply deeper), together they cover
+more of it. The main thread alone watches the clock, reports, and stops the others when
+it is done.
+
+Sharing a table between threads without locks needs care. Each 16-byte slot is two atomic
+64-bit words: the packed entry, and the position's key XOR that entry. If two threads
+write a slot at the same moment, a reader may get one word from each; then the XOR no
+longer yields the key it asked for and the entry is treated as a miss. A lock on every
+probe would cost more than the table saves. CI runs the tests under ThreadSanitizer.
 
 ## Evaluation
 
@@ -320,9 +363,9 @@ bestmove a1a8
 ```
 
 Supported: `uci`, `isready`, `ucinewgame`, `setoption`, `position startpos|fen … [moves …]`,
-`go` (`wtime btime winc binc movestogo movetime depth nodes infinite`), `stop`, `quit`.
-Options: `Hash` (MB, default 16), `Clear Hash`, `Move Overhead` (ms reserved for GUI/network
-lag, default 30). Non-standard commands: `explain` (see [Explain mode](#explain-mode)),
+`go` (`wtime btime winc binc movestogo movetime depth nodes infinite ponder`), `ponderhit`,
+`stop`, `quit`. Options: `Hash` (MB, default 16), `Clear Hash`, `Threads` (default 1),
+`Ponder`, `Move Overhead` (ms reserved for GUI/network lag, default 30). Non-standard commands: `explain` (see [Explain mode](#explain-mode)),
 `d` (print the board) and `perft <depth>`.
 
 The move generator is also exposed directly on the command line:
@@ -386,7 +429,7 @@ cancellation), undo, scores and levels, and the plain-English summaries.
 CI (GitHub Actions) builds with GCC and Clang on Linux and Apple Clang on macOS with
 `-Werror`; runs the unit tests, perft suite, mate suite and a short self-play match; runs
 the tests again under AddressSanitizer + UndefinedBehaviorSanitizer and under
-ThreadSanitizer (the search runs on its own thread); builds the WebAssembly engine and
+ThreadSanitizer (the search threads share a lock-free transposition table); builds the WebAssembly engine and
 smoke-tests it in Node.js; type-checks, tests and builds the web app; runs the Python
 tools' unit tests; plays a whole game through lichess-bot against a mocked lichess.org
 (see [Lichess bot](#lichess-bot)); and checks `clang-format`. Every push to `main` deploys the web app to
@@ -503,9 +546,10 @@ bot behaves:
 | Setting | Choice | Why |
 |---|---|---|
 | Games | Standard chess, 1 to 15 minutes with up to 10 s increment, casual and rated, against humans and bots | Nega has no Chess960 castling; long games would block the single game slot |
-| Concurrency | One game at a time | Every game gets the whole machine, so the rating measures the engine, not the load |
+| Concurrency | One game at a time | Every game gets the engine's full attention, so the rating measures the engine, not the load |
+| Threads | Four, with 256 MB of hash | The server has eight slow cores; see [lazy SMP](#several-threads-lazy-smp) |
 | Moves | No opening book, no tablebases, no online move sources | Every move is the result of Nega's own search |
-| Pondering | Off | Nega does not implement `go ponder` |
+| Pondering | On | Nega thinks on the opponent's time about the reply it expects |
 | Resigning | Never; a draw is offered or accepted only after ten moves at exactly 0.00 with at most ten pieces left | Games are played out |
 | Idle time | After fifteen idle minutes, challenges a bot rated within 300 points to a rated game (3+2 to 10+5) | This is how the account gets a rating |
 
@@ -528,9 +572,9 @@ binary, fetches lichess-bot's Python dependencies for the server's Python versio
 copies everything over. The unit stops with SIGINT, which lichess-bot treats like Ctrl-C:
 it finishes the game in progress before it exits, so a deployment never forfeits a game.
 
-The server is a 2009 Xeon (E5540). Nega searches about 1 million nodes per second there,
-seven times fewer than on the laptop used for the measurements above, so the bot plays
-somewhat below the strength those measurements suggest.
+The server is a 2009 Xeon (E5540). One thread searches about 1 million nodes per second
+there, seven times fewer than on the laptop used for the measurements above; the four
+search threads make up for part of that.
 
 **How it is tested.** `check` runs the real lichess-bot main loop with the real Nega binary
 and the real `config.yml`. Only lichess.org is replaced, by the mock that lichess-bot
