@@ -39,6 +39,18 @@ def engine_name(role: str, build: build_engine.EngineBuild) -> str:
     return f"{role}-{build.label}"
 
 
+def option_args(options: list[str]) -> list[str]:
+    """fastchess arguments for UCI options given as NAME=VALUE, e.g.
+    ["Threads=4"] -> ["option.Threads=4"]. Option names may contain spaces."""
+    args = []
+    for option in options:
+        name, sep, value = option.partition("=")
+        if not sep or not name.strip() or not value.strip():
+            raise ValueError(f"expected NAME=VALUE, got {option!r}")
+        args.append(f"option.{name.strip()}={value.strip()}")
+    return args
+
+
 def report(
     summary: MatchSummary,
     *,
@@ -142,6 +154,11 @@ def main() -> None:
     parser.add_argument("--max-games", type=int, default=20000, help="SPRT game cap")
     parser.add_argument("--tc", type=parse_tc, default="8+0.08", help="seconds+increment")
     parser.add_argument("--hash", type=int, default=16, help="hash size in MB per engine")
+    parser.add_argument("--test-option", action="append", default=[], metavar="NAME=VALUE",
+                        help="UCI option for the version under test only (repeatable), "
+                             "e.g. --test-option Threads=4")
+    parser.add_argument("--base-option", action="append", default=[], metavar="NAME=VALUE",
+                        help="UCI option for the baseline only (repeatable)")
     parser.add_argument("--concurrency", type=int, default=fc.default_jobs())
     parser.add_argument("--book", type=Path, default=fc.DEFAULT_BOOK)
     parser.add_argument("--seed", type=int, help="opening order seed (default: random)")
@@ -168,6 +185,12 @@ def main() -> None:
         print(text)
         return
 
+    try:
+        test_options = option_args(args.test_option)
+        base_options = option_args(args.base_option)
+    except ValueError as e:
+        parser.error(str(e))
+
     fastchess = fc.find_fastchess(args.fastchess)
     if not args.book.exists():
         sys.exit(f"error: opening book {args.book} not found (see tools/make_book.py)")
@@ -186,8 +209,8 @@ def main() -> None:
 
     command = [
         fastchess,
-        "-engine", f"cmd={test.path}", f"name={test_name}",
-        "-engine", f"cmd={base.path}", f"name={base_name}",
+        "-engine", f"cmd={test.path}", f"name={test_name}", *test_options,
+        "-engine", f"cmd={base.path}", f"name={base_name}", *base_options,
         "-each", "proto=uci", f"tc={args.tc}", f"option.Hash={args.hash}",
         *fc.common_args(book=args.book.resolve(), rounds=rounds,
                         concurrency=args.concurrency, seed=seed),
