@@ -1,0 +1,84 @@
+# lichess-bot configuration for Nega.
+#
+# This exact file is passed to lichess-bot by `tools/lichess_bot.py run`.
+# Settings that are not listed keep lichess-bot's defaults (books, tablebases
+# and online move sources are all off: every move is Nega's own).
+#
+# The token is NOT stored here. It comes from the LICHESS_BOT_TOKEN
+# environment variable (see tools/lichess_bot.py).
+token: ""
+url: "https://lichess.org/"
+
+engine:
+  dir: "./engines/"              # Inside the lichess-bot checkout; `setup` copies the binary there.
+  name: "nega"
+  protocol: "uci"
+  ponder: false                  # Nega does not implement `go ponder` / `ponderhit`.
+
+  uci_options:
+    Hash: 256                    # MB. Nega is single-threaded, so one game uses one core and this much memory.
+    Move Overhead: 100           # ms the engine keeps in reserve on every move.
+
+  draw_or_resign:
+    resign_enabled: false        # Play every game to the end.
+    offer_draw_enabled: true     # Offer or accept a draw in a dead-equal endgame:
+    offer_draw_score: 0          #   the score has been exactly 0 ...
+    offer_draw_moves: 10         #   ... for 10 moves in a row ...
+    offer_draw_pieces: 10        #   ... with at most 10 pieces left.
+
+move_overhead: 1000              # ms lichess-bot takes off the clock before it tells the engine
+                                 # how much time is left: the budget for network lag.
+abort_time: 30                   # Abort a game if the opponent never makes the first move (s).
+max_takebacks_accepted: 0
+quit_after_all_games_finish: true  # Ctrl-C (or a service stop) lets the current game finish.
+
+challenge:
+  concurrency: 1                 # One game at a time, so every game gets the full machine.
+  sort_by: "best"
+  preference: "none"
+  accept_bot: true
+  only_bot: false
+  min_base: 60                   # 1 minute ...
+  max_base: 900                  # ... to 15 minutes on the clock,
+  min_increment: 0
+  max_increment: 10              # with up to 10 s increment.
+  variants:
+    - standard                   # Nega plays standard chess only (no Chess960 castling).
+  time_controls:
+    - bullet
+    - blitz
+    - rapid
+  modes:
+    - casual
+    - rated
+  bullet_requires_increment: true  # From bots only: 1+0 against another engine is a lag lottery.
+  max_simultaneous_games_per_user: 1
+
+greeting:
+  hello: "Hi {opponent}! I'm Nega (Uzbek for \"why?\"), a chess engine that explains its evaluation. Good luck!"
+  goodbye: "Good game! Want to know why? My profile links to a board where I explain every evaluation."
+  hello_spectators: "Hi! I'm Nega (Uzbek for \"why?\"), a chess engine that explains its evaluation."
+  goodbye_spectators: "Thanks for watching!"
+
+pgn_directory: "game_records"    # Inside the lichess-bot checkout.
+pgn_file_grouping: "all"
+
+# When idle, challenge another bot of similar strength. This is what gives the
+# account a rating; Lichess allows a bot 100 games a day against other bots.
+matchmaking:
+  allow_matchmaking: true
+  allow_during_games: false
+  challenge_timeout: 5           # Minutes of idleness before sending a challenge.
+  challenge_variant: "standard"
+  challenge_initial_time:        # Seconds; one is picked at random.
+    - 180
+    - 300
+    - 600
+  challenge_increment:
+    - 2
+    - 3
+    - 5
+  opponent_rating_difference: 300
+  rating_preference: "none"
+  challenge_mode: "rated"
+  challenge_filter: "coarse"     # Do not re-send a kind of challenge that a bot has declined.
