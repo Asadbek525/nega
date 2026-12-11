@@ -14,9 +14,12 @@ that explains every evaluation.
 
 ![Playing Nega in the browser: after 1.e4 d5 2.Nf3 dxe4 the "Why?" panel explains that Black is better mainly thanks to extra material](docs/demo.gif)
 
+**[♟ Challenge Nega on Lichess](https://lichess.org/@/NegaBot)**: the same engine plays as
+the BOT account **NegaBot**.
+
 > 🚧 Work in progress. Milestones 1–5 (perft-verified move generation, alpha-beta search,
-> UCI, explainable evaluation, SPRT testing infrastructure, web app) are built; the Lichess
-> bot comes next.
+> UCI, explainable evaluation, SPRT testing infrastructure, web app) are built. Milestone 6,
+> the Lichess bot, is live; its rating will be added once it has played enough rated games.
 
 ## Features (so far)
 
@@ -37,6 +40,8 @@ that explains every evaluation.
 - **Web app:** the engine compiled to WebAssembly and running in a Web Worker; play it at
   six levels, with an eval bar, the best line, and a "Why?" panel that turns the
   evaluation breakdown into a plain-English explanation
+- **Lichess bot:** plays as [NegaBot](https://lichess.org/@/NegaBot) through the lichess-bot
+  bridge, with an offline end-to-end test of the whole setup
 - Strength testing in Python: one command plays two versions against each other and
   reports the Elo difference with error bars, or runs an SPRT; rating estimate against
   strength-limited Stockfish
@@ -52,7 +57,8 @@ engine/            C++20, no dependencies
 web/               TypeScript + Vite, no runtime dependencies
   src/engine/      Web Worker hosting the WASM engine, promise-based client
   src/ui/          board, eval bar, move list, "Why?" panel
-tools/             Python: match runner with SPRT and Elo error bars, rating gauntlet
+tools/             Python: match runner with SPRT and Elo error bars, rating gauntlet,
+                   Lichess bot launcher and its configuration
 .github/workflows/ CI on every push; GitHub Pages deployment of web/
 ```
 
@@ -382,7 +388,8 @@ CI (GitHub Actions) builds with GCC and Clang on Linux and Apple Clang on macOS 
 the tests again under AddressSanitizer + UndefinedBehaviorSanitizer and under
 ThreadSanitizer (the search runs on its own thread); builds the WebAssembly engine and
 smoke-tests it in Node.js; type-checks, tests and builds the web app; runs the Python
-tools' unit tests; and checks `clang-format`. Every push to `main` deploys the web app to
+tools' unit tests; plays a whole game through lichess-bot against a mocked lichess.org
+(see [Lichess bot](#lichess-bot)); and checks `clang-format`. Every push to `main` deploys the web app to
 GitHub Pages.
 
 ## Measuring strength (`tools/`)
@@ -405,6 +412,7 @@ python3 tools/gauntlet.py --levels 2000 2300 2600 # rating vs strength-limited S
 | `build_engine.py` | Builds any git revision (tag, branch, commit, or `WORKTREE` for uncommitted edits) in Release mode via `git archive`, cached by commit hash |
 | `make_book.py` | Generates the balanced opening book `tools/books/nega-8ply.epd` with Stockfish |
 | `nega_stats.py` | The statistics: Elo, confidence intervals, LOS, SPRT log-likelihood ratio, anchored rating |
+| `lichess_bot.py` | Sets up, checks and runs the [Lichess bot](#lichess-bot) |
 
 Requirements: Python ≥ 3.10, CMake, `fastchess` on `PATH` (or `$FASTCHESS`), and `stockfish`
 for the gauntlet and the book generator. Every run writes its PGN, logs and a
@@ -466,6 +474,76 @@ time control and hardware, not at 10 s + 0.1 s on this laptop. The figure is mos
 on time by a few milliseconds with 12 games in parallel; the gauntlet now gives it 100 ms
 of move overhead, and reports abnormal endings by the engine that lost.)
 
+## Lichess bot
+
+Nega plays on [Lichess](https://lichess.org) as the BOT account
+**[NegaBot](https://lichess.org/@/NegaBot)**: challenge it to a game of standard chess, 1 to
+15 minutes, casual or rated. The engine itself knows
+nothing about Lichess: [lichess-bot](https://github.com/lichess-bot-devs/lichess-bot), the
+bridge maintained by the Lichess community, sits in between and speaks UCI to it.
+
+```
+lichess.org  <── Bot API (HTTPS) ──>  lichess-bot  <── UCI (stdin/stdout) ──>  nega
+challenges, moves, clocks, chat       Python           position … / go wtime … btime …
+```
+
+```bash
+python3 tools/lichess_bot.py setup    # fetch lichess-bot, install it, build Nega into it
+python3 tools/lichess_bot.py check    # play a whole game against a mocked lichess.org
+python3 tools/lichess_bot.py run      # go online and play
+```
+
+`setup` does not vendor lichess-bot into this repository. It checks out one **pinned
+commit** into the build cache (`~/.cache/nega`), creates a virtual environment for its
+dependencies and copies a Release build of Nega (`HEAD` by default, any revision with
+`--engine`) into it. `run` starts lichess-bot with
+[`tools/lichess/config.yml`](tools/lichess/config.yml), the one file that defines how the
+bot behaves:
+
+| Setting | Choice | Why |
+|---|---|---|
+| Games | Standard chess, 1 to 15 minutes with up to 10 s increment, casual and rated, against humans and bots | Nega has no Chess960 castling; long games would block the single game slot |
+| Concurrency | One game at a time | Every game gets the whole machine, so the rating measures the engine, not the load |
+| Moves | No opening book, no tablebases, no online move sources | Every move is the result of Nega's own search |
+| Pondering | Off | Nega does not implement `go ponder` |
+| Resigning | Never; a draw is offered or accepted only after ten moves at exactly 0.00 with at most ten pieces left | Games are played out |
+| Idle time | After fifteen idle minutes, challenges a bot rated within 300 points to a rated game (3+2 to 10+5) | This is how the account gets a rating |
+
+**The token.** Lichess identifies the bot by an API token with the `bot:play` scope. It is
+read from the `LICHESS_BOT_TOKEN` environment variable, or from the file
+`~/.config/nega/lichess-token`, and is never written to this repository; a unit test
+checks that the committed configuration contains none.
+
+**Where it runs.** On a small Linux server, as a systemd user unit
+([`nega-bot.service`](tools/lichess/nega-bot.service)), deployed with one command:
+
+```bash
+DEPLOY_HOST=user@server tools/lichess/deploy.sh    # optional argument: a git revision
+```
+
+Nothing is compiled or installed on the server; it needs only Python, rsync and systemd.
+CI builds a static `x86-64-v2` Linux binary of the engine for every commit and keeps it as
+an artifact. The deploy script first runs `check` on the revision, then downloads that
+binary, fetches lichess-bot's Python dependencies for the server's Python version, and
+copies everything over. The unit stops with SIGINT, which lichess-bot treats like Ctrl-C:
+it finishes the game in progress before it exits, so a deployment never forfeits a game.
+
+The server is a 2009 Xeon (E5540). Nega searches about 1 million nodes per second there,
+seven times fewer than on the laptop used for the measurements above, so the bot plays
+somewhat below the strength those measurements suggest.
+
+**How it is tested.** `check` runs the real lichess-bot main loop with the real Nega binary
+and the real `config.yml`. Only lichess.org is replaced, by the mock that lichess-bot
+uses for its own tests. A scripted opponent plays random legal moves and keeps the clocks;
+Nega must win by checkmate without an illegal move and without running out of time. The
+same run validates the configuration with lichess-bot's own checks. It needs no token and
+no network, takes about 20 seconds, and runs in CI on every push.
+
+**Fair play.** The engine only ever plays on an account that Lichess labels as a BOT. It
+is never used to assist a human account.
+
+The bot's rating will be added here once the account has played enough rated games.
+
 ## Roadmap
 
 1. Board representation + legal move generation (perft-verified) — **done**
@@ -473,7 +551,7 @@ of move overhead, and reports abnormal endings by the engine that lost.)
 3. Evaluation + `explain` mode — **done**
 4. Testing infrastructure (SPRT, Elo estimation) — **done**
 5. Web app (WebAssembly) with a "Why?" panel — **done** ([live demo](https://asadbek525.github.io/nega/))
-6. Lichess BOT account
+6. Lichess BOT account — **live** as [NegaBot](https://lichess.org/@/NegaBot); rating to be added
 7. (Optional) Eval tuning / NNUE experiment
 
 ## Credits
