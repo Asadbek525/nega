@@ -78,6 +78,11 @@ class Position {
   void make_move(Move m);
   // Takes back the last move made with make_move. `m` must be that move.
   void unmake_move(Move m);
+  // "Passes": only the side to move changes. Never legal in chess, but the
+  // search uses it to ask "is my position so good that I could even skip a
+  // move?" (null-move pruning). Not allowed while in check.
+  void make_null_move();
+  void unmake_null_move();
   // Number of moves that can currently be taken back.
   int ply() const { return int(history_.size()); }
 
@@ -93,6 +98,10 @@ class Position {
   bool is_fifty_move_draw() const { return st_.halfmove_clock >= 100; }
   // Neither side can possibly deliver mate: K v K, K+minor v K.
   bool has_insufficient_material() const;
+  // True if `c` has a knight, bishop, rook or queen.
+  bool has_non_pawn_material(Color c) const {
+    return pieces(c) & ~(by_type_[PAWN] | by_type_[KING]);
+  }
 
  private:
   struct EmptyTag {};

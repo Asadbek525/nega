@@ -385,6 +385,27 @@ void Position::unmake_move(Move m) {
   history_.pop_back();
 }
 
+void Position::make_null_move() {
+  history_.push_back(st_);
+
+  zobrist::Key k = st_.key ^ zobrist::side;
+  if (st_.ep_square != NO_SQUARE) k ^= zobrist::ep_file[file_of(st_.ep_square)];
+  st_.ep_square = NO_SQUARE;
+  st_.captured = NO_PIECE;
+  // A position after a pass is not part of any real game, so it must not be
+  // matched against earlier positions: resetting the clock stops the
+  // repetition scan (and the fifty-move rule) at the null move.
+  st_.halfmove_clock = 0;
+  st_.key = k;
+  side_ = ~side_;
+}
+
+void Position::unmake_null_move() {
+  side_ = ~side_;
+  st_ = history_.back();
+  history_.pop_back();
+}
+
 bool Position::is_repetition(int ply_from_root) const {
   // Only positions since the last irreversible move (capture, pawn move) can
   // repeat, and only with the same side to move, so step back two plies at a

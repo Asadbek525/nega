@@ -1,5 +1,6 @@
 #include <string>
 
+#include "movegen.hpp"
 #include "position.hpp"
 #include "test_framework.hpp"
 
@@ -116,4 +117,51 @@ TEST_CASE(pretty_contains_board_and_fen) {
   const std::string s = pos.pretty();
   CHECK(s.find("r n b q k b n r") != std::string::npos);
   CHECK(s.find(std::string(Position::kStartFen)) != std::string::npos);
+}
+
+TEST_CASE(null_move_only_passes_the_turn) {
+  // After 1.e4 Black could capture en passant on e3 in principle; a pass
+  // by Black must clear that square and hand the move to White.
+  Position pos;
+  CHECK(pos.set_fen("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"));
+  const std::string before = pos.fen();
+  const zobrist::Key key_before = pos.key();
+
+  pos.make_null_move();
+  CHECK(pos.side_to_move() == WHITE);
+  CHECK(pos.ep_square() == NO_SQUARE);
+  CHECK_EQ(pos.key(), pos.compute_key());
+  Position passed;
+  CHECK(passed.set_fen("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1"));
+  CHECK_EQ(pos.key(), passed.key());
+
+  pos.unmake_null_move();
+  CHECK_EQ(pos.fen(), before);
+  CHECK_EQ(pos.key(), key_before);
+}
+
+TEST_CASE(null_move_is_never_matched_as_a_repetition) {
+  // Knights go out and back, so the start position occurs twice; seen from
+  // a search root five plies ago that is a repetition inside the tree. A
+  // pass afterwards must not be seen as repeating anything.
+  Position pos;
+  for (const char* uci : {"g1f3", "g8f6", "f3g1", "f6g8"}) {
+    pos.make_move(parse_uci_move(pos, uci));
+  }
+  CHECK(pos.is_repetition(5));
+  pos.make_null_move();
+  CHECK(!pos.is_repetition(6));
+  pos.make_null_move();
+  CHECK(!pos.is_repetition(7));
+  pos.unmake_null_move();
+  pos.unmake_null_move();
+  CHECK(pos.is_repetition(5));
+}
+
+TEST_CASE(non_pawn_material) {
+  Position pos;
+  CHECK(pos.has_non_pawn_material(WHITE));
+  CHECK(pos.set_fen("4k3/pppp4/8/8/8/8/8/4K2N w - - 0 1"));
+  CHECK(pos.has_non_pawn_material(WHITE));
+  CHECK(!pos.has_non_pawn_material(BLACK));
 }

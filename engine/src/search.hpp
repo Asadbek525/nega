@@ -110,7 +110,9 @@ class Search {
   const TranspositionTable& tt() const { return tt_; }
 
  private:
-  Score negamax(int depth, int ply, Score alpha, Score beta);
+  // `allow_null` is false right after a null move: two passes in a row
+  // would just return to the same position at a lower depth.
+  Score negamax(int depth, int ply, Score alpha, Score beta, bool allow_null = true);
   Score quiescence(int ply, Score alpha, Score beta);
   bool has_legal_move();
   bool is_draw(int ply, bool in_check);

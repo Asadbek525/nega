@@ -11,6 +11,12 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
+// Null-move pruning: minimum remaining depth, and how much shallower the
+// search after the pass is (kNullBaseReduction + depth / kNullDepthDivisor).
+constexpr int kNullMinDepth = 3;
+constexpr int kNullBaseReduction = 3;
+constexpr int kNullDepthDivisor = 4;
+
 std::int64_t elapsed_ms(Clock::time_point start) {
   return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
 }
@@ -74,7 +80,7 @@ SearchResult Search::run(const Position& pos, const SearchLimits& limits, const 
   return result;
 }
 
-Score Search::negamax(int depth, int ply, Score alpha, Score beta) {
+Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_null) {
   pv_length_[ply] = 0;
 
   if ((nodes_ & 2047) == 0) check_limits();
@@ -107,11 +113,33 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta) {
     }
   }
 
+  const Color us = pos_.side_to_move();
+
+  // Null-move pruning. Give the opponent a free move and search the result
+  // at reduced depth: if we are still at or above beta, the real position
+  // (where we do get to move) is almost certainly above beta too, and this
+  // whole subtree is cut off after a fraction of the work.
+  //
+  // "Almost": in zugzwang every move makes things worse and passing would
+  // be best, so the assumption fails. Zugzwang is practically confined to
+  // endgames without pieces, hence the non-pawn-material condition. The
+  // static evaluation test skips positions where a pass has no chance of
+  // staying above beta anyway.
+  if (allow_null && !in_check && ply > 0 && depth >= kNullMinDepth && !is_mate_score(beta) &&
+      pos_.has_non_pawn_material(us) && evaluate(pos_) >= beta) {
+    const int reduction = kNullBaseReduction + depth / kNullDepthDivisor;
+    pos_.make_null_move();
+    const Score score = -negamax(depth - 1 - reduction, ply + 1, -beta, -beta + 1, false);
+    pos_.unmake_null_move();
+    if (stop_) return 0;
+    // A mate score found with a pass is not a real mate: return a bound.
+    if (score >= beta) return is_mate_score(score) ? beta : score;
+  }
+
   MoveList moves;
   generate_pseudo_legal(pos_, moves);
   MovePicker picker(pos_, moves, tt_move, killers_[ply], &history_);
 
-  const Color us = pos_.side_to_move();
   const Score original_alpha = alpha;
   Score best = -kInfinite;
   Move best_move = Move::none();
