@@ -13,7 +13,7 @@ engine:
   dir: "./engines/"              # Inside the lichess-bot checkout; `setup` copies the binary there.
   name: "nega"
   protocol: "uci"
-  ponder: false                  # Nega does not implement `go ponder` / `ponderhit`.
+  ponder: true                   # Think on the opponent's time (`go ponder` / `ponderhit`).
 
   uci_options:
     Hash: 256                    # MB. Nega is single-threaded, so one game uses one core and this much memory.
