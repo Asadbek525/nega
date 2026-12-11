@@ -23,6 +23,10 @@ using Clock = std::chrono::steady_clock;
 constexpr int kNullMinDepth = 3;
 constexpr int kNullBaseReduction = 3;
 constexpr int kNullDepthDivisor = 4;
+// ...plus one more ply for every kNullEvalDivisor centipawns the static
+// evaluation is above beta, up to kNullEvalMax plies.
+constexpr int kNullEvalDivisor = 200;
+constexpr int kNullEvalMax = 3;
 
 // Reverse futility pruning: up to this remaining depth, a static evaluation
 // this many centipawns per ply above beta ends the node.
@@ -306,10 +310,18 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
   const Score static_eval = in_check ? -kInfinite : evaluate(pos_);
   const bool can_prune = !pv_node && !in_check && !is_mate_score(beta);
 
+  // "Improving": our position looks better than it did two plies ago, the
+  // last time we were to move. Then the moves we have been playing are
+  // working and less is pruned; if it is getting worse, this line is
+  // probably heading nowhere and more can go.
+  static_eval_[ply] = static_eval;
+  const bool improving = !in_check && ply >= 2 && static_eval > static_eval_[ply - 2];
+
   // Reverse futility pruning: near the leaves, if the position is already
   // so far above beta that losing `margin` per remaining ply would not
   // bring it back down, assume the opponent will avoid it and stop here.
-  if (can_prune && depth <= kRfpMaxDepth && static_eval - kRfpMargin * depth >= beta) {
+  if (can_prune && depth <= kRfpMaxDepth &&
+      static_eval - kRfpMargin * (depth - int(improving)) >= beta) {
     return static_eval;
   }
 
@@ -325,7 +337,8 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
   // staying above beta anyway.
   if (can_prune && allow_null && depth >= kNullMinDepth && static_eval >= beta &&
       pos_.has_non_pawn_material(us)) {
-    const int reduction = kNullBaseReduction + depth / kNullDepthDivisor;
+    const int reduction = kNullBaseReduction + depth / kNullDepthDivisor +
+                          std::min((static_eval - beta) / kNullEvalDivisor, kNullEvalMax);
     continuation_[ply + 2] = nullptr;
     pos_.make_null_move();
     const Score score = -negamax(depth - 1 - reduction, ply + 1, -beta, -beta + 1, false);
@@ -378,7 +391,8 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
     if (can_prune && quiet && !gives_check && legal_moves > 1 && best > -kMateBound) {
       // Late-move pruning: with only a few plies left, quiet moves this far
       // down a well-ordered list practically never turn out best.
-      const bool late = depth <= kLmpMaxDepth && legal_moves > kLmpBase + depth * depth;
+      const bool late =
+          depth <= kLmpMaxDepth && legal_moves > (kLmpBase + depth * depth) / (improving ? 1 : 2);
       // Futility pruning: the mirror image of reverse futility. We are so
       // far below alpha that a quiet move cannot be expected to catch up
       // in the few plies that remain.
@@ -408,6 +422,7 @@ Score Search::negamax(int depth, int ply, Score alpha, Score beta, bool allow_nu
           !gives_check) {
         reduction = lmr_reduction(depth, legal_moves);
         if (pv_node) --reduction;
+        if (!improving) ++reduction;
         // Trust the move-ordering statistics: killers and moves with a
         // good history are reduced less, moves that keep failing more.
         if (m == killers_[ply][0] || m == killers_[ply][1]) --reduction;

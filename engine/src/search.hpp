@@ -170,6 +170,9 @@ class Search {
   // helpers' counts while they search, to report the total.
   std::atomic<std::uint64_t> nodes_{0};
   int seldepth_ = 0;
+  // Static evaluation of the node at each ply of the current line
+  // (-kInfinite where the side to move is in check).
+  Score static_eval_[kMaxPly] = {};
 
   // Move-ordering state (see movepick.hpp).
   Move killers_[kMaxPly][2] = {};
